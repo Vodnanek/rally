@@ -693,7 +693,7 @@ function layout(){
   if(G.p2){setSlot(S,slot++);setSlot(S2,slot++)}
   else if(hasMe())humansSorted().forEach(p=>setSlot(p.sameTab?S:getRemote(p),slot++));else setSlot(S,slot++);
   S.boostM=15;S2.boostM=15;PICKS.forEach(p=>p.on=true);cpNext=0;cpLast=START_S;cpTurns=0;trackState(S);cpPrev=S.s;cpPrevD=S.d;R.wrongT=R.offT=0;R.lastD=0;R.last='';$('toast').style.opacity=0;
-  VCPS.forEach(v=>{v.on1=true;v.on2=true;if(!v.g1.parent)scene.add(v.g1);if(!v.g2.parent)scene.add(v.g2)});VCHIT=0;VCLAST=START_S;finWarn=0;clearTimeout(VCP_T);$('cptoast').style.opacity=0;
+  VCPS.forEach(v=>{v.on1=true;v.on2=true;if(!v.g1.parent)scene.add(v.g1);if(!v.g2.parent)scene.add(v.g2);if(v.g2)v.g2.visible=!!G.p2});VCHIT=0;VCLAST=START_S;finWarn=0;clearTimeout(VCP_T);$('cptoast').style.opacity=0;
   VCHIT2=0;VCLAST2=START_S;cp2Prev=START_S;cp2PrevD=0;cp2Next=0;cp2Last=START_S;R2.offT=0;R2.lastD=0;finWarn2=0;$('cptoast2').style.opacity=0;
   S2.g.visible=!!G.p2;trackState(S2);cp2Prev=S2.s;cp2PrevD=S2.d;
   cam.position.set(S.x-Math.sin(S.h)*11,S.y+5.5,S.z+Math.cos(S.h)*11);
@@ -714,7 +714,7 @@ function startRace(){
 $('go').onclick=startRace;
 $('mapsel').onchange=()=>{if(G.host)setMap(+$('mapsel').value)};
 $('bots').onchange=()=>{if(!G.host)return;setBots($('bots').checked);try{localStorage.setItem('rally_bots',G.bots?'1':'0')}catch(e){}};
-$('p2b').onchange=()=>{G.p2=!!$('p2b').checked;try{localStorage.setItem('rally_p2',G.p2?'1':'0')}catch(e){};if(!G.p2)S2.g.visible=false;else if(G.state==='ready')layout();camsAspect();refreshOverlay()};
+$('p2b').onchange=()=>{G.p2=!!$('p2b').checked;try{localStorage.setItem('rally_p2',G.p2?'1':'0')}catch(e){};VCPS.forEach(v=>{if(v.g2)v.g2.visible=!!G.p2});if(!G.p2)S2.g.visible=false;else if(G.state==='ready')layout();camsAspect();refreshOverlay()};
 const LOBBY_MSG='Vlevo zatáčíš, vpravo je brzda/zpátečka, plyn a nad ním BOOST. Modré orby jsou vzácné a plní boost jen trochu; držíš-li BOOST, jedeš jako na plyn, dokud boost nedojde. Hnědé louže zpomalují, na mapách s ploty se dá drhnout o bariéry. S kamarády: pošli jim odkaz na tuto stránku, závod spouští hostitel (★). Dva na jednom počítači: levý hráč WASD + levý Shift, pravý hráč šipky + pravý Shift.';
 function setOverlay(mode){
   G.ovMode=mode==='off'?'':mode;
@@ -983,7 +983,7 @@ function checkRules(dt){        // vrací true, když hráče vrátily na trať
     cpNext++;cpLast=g.s;
     if(g.turn)cpTurns++;     // neviditelné brány se hlásí jen vrácením na trať, žádné oznámení
   }
-  if(cpNext<CPS.length&&cur>CPS[cpNext].s+GATE_GRACE){    // minul jsi kontrolu mimo silnici
+  if(cpNext<CPS.length&&cur>CPS[cpNext].s+GATE_GRACE&&Math.abs(S.d)<=HALF+3){    // minul jsi kontrolu mimo silnici (jen když jsi na/nedaleko trati)
     respawn(VCPS.length?'Neprojel jsi kontrolu '+Math.min(VCHIT+1,VCPS.length)+'/'+VCPS.length+'! Vracíme tě zpět'
       :'Zkratka! Vrať se na trať');return true}
   // špatný směr
@@ -1035,7 +1035,7 @@ function checkRules2(dt){   // pravidla pro druhého hráče: zkratky, brány, m
     if(Math.abs(lat)>GATE_W)break;
     cp2Next++;cp2Last=g.s;
   }
-  if(cp2Next<CPS.length&&cur>CPS[cp2Next].s+GATE_GRACE){respawn2('Zkratka! Vrať se na trať');return true}
+  if(cp2Next<CPS.length&&cur>CPS[cp2Next].s+GATE_GRACE&&Math.abs(S2.d)<=HALF+3){respawn2('Zkratka! Vrať se na trať');return true}
   const absD2=Math.abs(S2.d);
   const off2=absD2>HALF+.8;
   const returning2=off2&&absD2<R2.lastD-0.1;
