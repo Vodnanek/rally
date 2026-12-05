@@ -521,15 +521,18 @@ const getNick=()=>String($('nick').value||'').replace(/[^\p{L}\p{N} ._-]/gu,'').
 try{$('nick').value=localStorage.getItem('rally_nick')||''}catch(e){}
 $('nick').oninput=()=>{try{localStorage.setItem('rally_nick',getNick())}catch(e){}};
 const keys={l:0,r:0,g:0,b:0,o:0};
+const resetKeys=()=>{for(const k in keys)keys[k]=0};
 const bind=(el,k)=>{const on=e=>{e.preventDefault();keys[k]=1;el.classList.add('on')},off=e=>{e.preventDefault();keys[k]=0;el.classList.remove('on')};
   el.addEventListener('pointerdown',on);['pointerup','pointercancel','pointerleave'].forEach(n=>el.addEventListener(n,off))};
 bind($('bl'),'l');bind($('br'),'r');bind($('gas'),'g');bind($('brake'),'b');bind($('boost'),'o');
 const KM1={KeyA:'l',KeyD:'r',KeyW:'g',KeyS:'b',ShiftLeft:'o',ArrowLeft:'l',ArrowRight:'r',ArrowUp:'g',ArrowDown:'b',ShiftRight:'o'};
 addEventListener('keydown',e=>{
+  const t=e.target;if(t&&(t.tagName==='INPUT'||t.tagName==='TEXTAREA'))return;
   const k=KM1[e.code];if(k){keys[k]=1;e.preventDefault()}
   if(e.code==='Space'){keys.o=1;e.preventDefault()}
 });
 addEventListener('keyup',e=>{
+  const t=e.target;if(t&&(t.tagName==='INPUT'||t.tagName==='TEXTAREA'))return;
   const k=KM1[e.code];if(k)keys[k]=0;
   if(e.code==='Space')keys.o=0;
 });
@@ -598,6 +601,7 @@ async function netStart(host){
   makePeerRoom(code,host,r=>{G.code=code;useRoom(r);msg.textContent=''},
     e=>{const t=e&&e.type;msg.textContent=t==='peer-unavailable'?'Místnost s tímto kódem nenalezena.':t==='unavailable-id'?'Kód je obsazený, zkus Vytvořit znovu.':'Připojení se nezdařilo'+(t?' ('+t+')':'')+'.'});
 }
+$('code').addEventListener('focus',resetKeys);$('nick').addEventListener('focus',resetKeys);
 $('mk').onclick=()=>netStart(true);$('jn').onclick=()=>netStart(false);
 const hasMe=()=>!!room&&room.peers().some(p=>p.sameTab);
 const humansSorted=()=>room.peers().filter(p=>p.kind==='viewer'&&p.presence&&p.presence.t0).slice().sort((a,b)=>a.presence.t0-b.presence.t0||(a.peer<b.peer?-1:1));
