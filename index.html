@@ -643,7 +643,7 @@ function layout(){
   bots.forEach(b=>{if(G.bots)setSlot(b,slot++)});
   if(hasMe())humansSorted().forEach(p=>setSlot(p.sameTab?S:getRemote(p),slot++));else setSlot(S,slot++);
   S.boostM=15;PICKS.forEach(p=>p.on=true);cpNext=0;cpLast=START_S;cpTurns=0;trackState(S);cpPrev=S.s;cpPrevD=S.d;R.wrongT=R.offT=0;R.last='';$('toast').style.opacity=0;
-  VCPS.forEach(v=>{v.on=true;if(!v.g.parent)scene.add(v.g)});VCHIT=0;VCLAST=START_S;clearTimeout(VCP_T);$('cptoast').style.opacity=0;
+  VCPS.forEach(v=>{v.on=true;if(!v.g.parent)scene.add(v.g)});VCHIT=0;VCLAST=START_S;finWarn=0;clearTimeout(VCP_T);$('cptoast').style.opacity=0;
   cam.position.set(S.x-Math.sin(S.h)*11,S.y+5.5,S.z+Math.cos(S.h)*11);
 }
 function beginRace(go){
@@ -833,7 +833,7 @@ function settle(c,dt){      // výška nad terénem/rampou, skoky z hřebenů a 
 }
 // ===== neviditelné kontroly: checkpointy, špatný směr, jízda mimo trať =====
 let CPS=[],cpNext=0,cpLast=START_S,cpPrev=START_S,cpPrevD=0,cpTurns=0,CPTOT=0;
-let VCPS=[],VCHIT=0,VCP_T=0,VCLAST=START_S;   // VCLAST = poslední projetá zelená kontrola (bod návratu)   // fyzické (zelené) kontroly, které hráč vidí a dotykem je zruší
+let VCPS=[],VCHIT=0,VCP_T=0,VCLAST=START_S,finWarn=0;   // VCLAST = poslední projetá zelená kontrola (bod návratu)   // fyzické (zelené) kontroly, které hráč vidí a dotykem je zruší
 const R={wrongT:0,offT:0,last:'',tt:0,hold:0};
 const GATE_W=RIBBON,GATE_GRACE=25,GATE_GAP=50,TURN_K=1/90;   // brána = celá šířka silnice i s krajnicí, grace za branou, max. mezera, poloměr zatáčky
 function buildCheckpoints(){     // brána přes celou šířku silnice: na začátku, uprostřed a na konci každé zatáčky + po GATE_GAP metrech
@@ -891,8 +891,13 @@ function checkRules(dt){        // vrací true, když hráče vrátily na trať
   const cur=S.s,prevS=cpPrev,prevD=cpPrevD,moved=cur-prevS;cpPrev=cur;cpPrevD=S.d;
   // skok podél trati = přejetí na sousední rameno (typicky přes 180°) nebo přeskakování zkratek
   if(moved>Math.max(9,Math.abs(S.v)*dt*3+3)){respawn('Zkratka! Vrať se na trať');return true}
-  // fyzická zelená kontrola: stačí se jí dotknout, zmizí a započítá se
-  for(const v of VCPS)if(v.on&&v.s>prevS-2.5&&v.s<cur+2.5&&Math.abs(S.d)<=HALF+3){
+  // fyzická zelená kontrola: stačí se jí dotknout, zmizí a započítá se – ale jen popořadě
+  const gLo=Math.min(prevS,cur)-2.5,gHi=Math.max(prevS,cur)+2.5;
+  for(let k=0;k<VCPS.length;k++){
+    const v=VCPS[k];
+    if(!v.on||v.s<gLo||v.s>gHi||Math.abs(S.d)>HALF+3)continue;
+    if(k!==VCHIT){        // přeskočil jsi předchozí kontrolu → tahle se nepočítá a zůstane stát
+      showToast('Neprojel jsi kontrolu '+(VCHIT+1)+'/'+VCPS.length+'! Tuhle nejde sebrat','bad',1800);break}
     v.on=false;scene.remove(v.g);VCLAST=v.s;VCHIT++;cpToast('Kontrola '+VCHIT+'/'+VCPS.length);break}
   // brána je příčka přes celou šířku silnice v místě zatáčky: rozhoduje příčná poloha
   // přesně v místě brany (ne až na konci framu), takže jízda po vnitřní stopě projde
@@ -908,7 +913,9 @@ function checkRules(dt){        // vrací true, když hráče vrátily na trať
     cpNext++;cpLast=g.s;
     if(g.turn)cpTurns++;     // neviditelné brány se hlásí jen vrácením na trať, žádné oznámení
   }
-  if(cpNext<CPS.length&&cur>CPS[cpNext].s+GATE_GRACE){respawn('Zkratka! Vrať se na trať');return true}
+  if(cpNext<CPS.length&&cur>CPS[cpNext].s+GATE_GRACE){    // minul jsi kontrolu mimo silnici
+    respawn(VCPS.length?'Neprojel jsi kontrolu '+Math.min(VCHIT+1,VCPS.length)+'/'+VCPS.length+'! Vracíme tě zpět'
+      :'Zkratka! Vrať se na trať');return true}
   // špatný směr
   ptAt(S.s,P2);const al=P2.fx*S.vx+P2.fz*S.vz,hd=Math.cos(S.h-Math.atan2(P2.fx,-P2.fz));
   const wrong=al<-5||(hd<-.5&&Math.abs(S.v)>4);
@@ -943,7 +950,14 @@ function step(dt){
   for(const c of sim){if(c===S||G.host)c.mud=inMud(c);settle(c,dt)}
   if(S.fin===null)for(const p of PICKS)if(p.on&&Math.abs(p.z-S.z)<4&&Math.hypot(p.x-S.x,p.z-S.z)<2.6&&Math.abs(S.y+.9-p.y-1.4)<2.4){p.on=false;S.boostM=Math.min(100,S.boostM+ORB_FILL)}
   const back=checkRules(dt);
-  for(const c of (G.host?sim:[S])){if(c===S&&(back||cpNext<CPS.length))continue;if(c.fin===null&&c.s>=L)c.fin=G.t-(c.s-L)/Math.max(Math.abs(c.v),5)}
+  // cíl platí jen s projetými kontrolami: všechny neviditelné brány i všechny zelené
+  const missed=VCPS.length>0&&VCHIT<VCPS.length;
+  if(S.s<L-6)finWarn=0;
+  if(S.s>=L&&S.fin===null&&!back&&(cpNext<CPS.length||missed)){
+    if(!finWarn){finWarn=1;showToast(missed?'Cíl neplatí! Chybí kontrola '+(VCHIT+1)+'/'+VCPS.length
+      :'Cíl neplatí! Chybí kontrola '+Math.min(cpNext+1,CPS.length)+'/'+CPS.length,'bad',3200)}
+  }
+  for(const c of (G.host?sim:[S])){if(c===S&&(back||cpNext<CPS.length||missed))continue;if(c.fin===null&&c.s>=L)c.fin=G.t-(c.s-L)/Math.max(Math.abs(c.v),5)}
   if(G.state==='run'&&S.fin!==null){G.state='done';setTimeout(showResults,1500)}
 }
 
