@@ -974,7 +974,7 @@ function checkRules(dt){        // vrací true, když hráče vrátily na trať
   // checkpointy: projet jimi musíš po silnici (nesmíš je přeskočit přes trávu)
   const cur=S.s,prevS=cpPrev,prevD=cpPrevD,moved=cur-prevS;cpPrev=cur;cpPrevD=S.d;
   // skok podél trati = přejetí na sousední rameno (typicky přes 180°) nebo přeskakování zkratek
-  if(moved>Math.max(9,Math.abs(S.v)*dt*3+3)){respawn('Zkratka! Vrať se na trať');return true}
+  if(moved>Math.max(9,Math.abs(S.v)*dt*3+3)&&Math.abs(S.d)<=HALF+3){respawn('Zkratka! Vrať se na trať');return true}
   // fyzická zelená kontrola: stačí se jí dotknout, zmizí a započítá se – ale jen popořadě
   const gLo=Math.min(prevS,cur)-2.5,gHi=Math.max(prevS,cur)+2.5;
   for(let k=0;k<VCPS.length;k++){
@@ -1016,7 +1016,7 @@ function checkRules(dt){        // vrací true, když hráče vrátily na trať
   } else R.offT=0;
   R.lastD=absD;
   // respawn až za polovinou volného místa mezi silnicemi (nebo po delším vzdalování), ne když sotva vyjedu
-  if(off&&!returning&&(absD>HALF*2||R.offT>6)){respawn('Vracíme tě na trať');return true}
+  if(off&&!returning&&(absD>HALF*8||R.offT>12)){respawn('Vracíme tě na trať');return true}
   if(off&&!returning&&(absD>HALF+2||R.offT>1))showToast('Vrať se na trať!','warn',450);
   return false;
 }
@@ -1032,7 +1032,7 @@ function respawn2(msg){     // návrat druhého hráče: k poslední zelené kon
 function checkRules2(dt){   // pravidla pro druhého hráče: zkratky, brány, mimo trať a zelené kontroly popořadě
   if(G.state!=='run'||S2.fin!==null||!G.p2)return false;
   const cur=S2.s,prevS=cp2Prev,prevD=cp2PrevD,moved=cur-prevS;cp2Prev=cur;cp2PrevD=S2.d;
-  if(moved>Math.max(9,Math.abs(S2.v)*dt*3+3)){respawn2('Zkratka! Vrať se na trať');return true}
+  if(moved>Math.max(9,Math.abs(S2.v)*dt*3+3)&&Math.abs(S2.d)<=HALF+3){respawn2('Zkratka! Vrať se na trať');return true}
   const gLo=Math.min(prevS,cur)-2.5,gHi=Math.max(prevS,cur)+2.5;
   for(let k=0;k<VCPS.length;k++){
     const v=VCPS[k];
@@ -1059,7 +1059,7 @@ function checkRules2(dt){   // pravidla pro druhého hráče: zkratky, brány, m
     else R2.offT+=dt*0.3;
   } else R2.offT=0;
   R2.lastD=absD2;
-  if(off2&&!returning2&&(absD2>HALF*2||R2.offT>6)){respawn2('Vracíme tě na trať');return true}
+  if(off2&&!returning2&&(absD2>HALF*8||R2.offT>12)){respawn2('Vracíme tě na trať');return true}
   if(off2&&!returning2&&(absD2>HALF+2||R2.offT>1))showToast('Hráč 2: vrať se na trať!','warn',450);
   return false;
 }
