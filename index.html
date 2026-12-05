@@ -248,6 +248,8 @@ function buildTerrain(){
   for(let iz=0;iz<nz;iz++)for(let ix=0;ix<nx;ix++){
     const x=x0+ix*CS,z=z0+iz*CS,p=proj(x,z),sd=side(p.dist,x,z),i=iz*nx+ix;
     Y[i]=terrH2(x,z,p)-TER_DROP;
+    const dd=Math.abs(p.d);   // vozovka musí být vždy nad terénem: pod ní terén zahloubit (u krajnice plynule do nuly)
+    if(dd<RIBBON+4){const k=1-sm((dd-(HALF-2))/((RIBBON+4)-(HALF-2))),fl=elevAt(p.s)+ROAD_TOP-TER_DROP-.5*k;if(Y[i]>fl)Y[i]=fl}
     terrCol(clamp(p.s/L,0,1),tcol);const v=.9+hash(x*.37+z*1.91)*.2,rk=clamp((sd-9)/(8*MAP.hill),0,1)*.55;
     for(let q=0;q<3;q++)Cc[i*3+q]=(tcol[q]+(ROCKC[q]-tcol[q])*rk)*v}
   const CH=24;
