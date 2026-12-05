@@ -883,8 +883,18 @@ function stepBot(b,dt,hs){
   }else b.v=Math.max(0,b.v-25*dt);
   b.s+=b.v*dt;botPose(b);
 }
+function rideH(c){   // kontakt kol s terénem: zvedne auto, jen když je kolo výš než střed, ale jen mírně (žádné trhání/vystřelování)
+  const cos=Math.cos(c.h),sin=Math.sin(c.h);
+  const base=groundH(c.x,c.z);
+  let h=base;
+  for(const [lx,lz] of [[-1.05,1.35],[1.05,1.35],[-1.05,-1.35],[1.05,-1.35]]){
+    const wx=lx*cos-lz*sin,wz=lx*sin+lz*cos;
+    h=Math.max(h,Math.min(groundH(c.x+wx,c.z+wz),base+.5));
+  }
+  return h;
+}
 function settle(c,dt){      // výška nad terénem/rampou, skoky z hřebenů a ramp
-  const gH=groundH(c.x,c.z);
+  const gH=rideH(c);
   if(c.reset){c.gp=gH;c.vgp=null;c.reset=false;c.y=gH;c.vy=0;c.air=false;return}
   if(!c.air){
     const vg=(gH-c.gp)/dt;
