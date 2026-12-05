@@ -381,15 +381,19 @@ function scatter(){
   TREES.forEach((t,i)=>{const key=Math.floor(t.x/24)*4096+Math.floor(t.z/24);let a=SGRID.get(key);if(!a)SGRID.set(key,a=[]);a.push(i)});
   ROCKS.forEach((t,i)=>{const key=Math.floor(t.x/24)*4096+Math.floor(t.z/24)+1e9;let a=SGRID.get(key);if(!a)SGRID.set(key,a=[]);a.push(i)});
 }
-function updateTrees(cx,cz){
-  let n=0;const sp=split(),sx=sp?S2.x:null,sz=sp?S2.z:null;
-  const far=(x,z,dx,dz)=>dx*dx+dz*dz>345*345&&(sx===null||(x-sx)*(x-sx)+(z-sz)*(z-sz)>345*345);
-  for(let i=0;i<TREES.length&&n<TCAP;i++){const t=TREES[i],dx=t.x-cx,dz=t.z-cz;if(far(t.x,t.z,dx,dz))continue;
+function updateTrees(cx,cz,cx2,cz2){   // stromy/kameny se kreslí pro každou kameru zvlášť: sjednocení viditelných (když je jeden hráč daleko, druhý je stále vidí)
+  let n=0;const has2=cx2!==undefined&&cz2!==undefined;
+  const far=(x,z)=>{
+    const dx=x-cx,dz=z-cz;if(dx*dx+dz*dz<=345*345)return false;
+    if(has2){const dx2=x-cx2,dz2=z-cz2;if(dx2*dx2+dz2*dz2<=345*345)return false}
+    return true;
+  };
+  for(let i=0;i<TREES.length&&n<TCAP;i++){const t=TREES[i];if(far(t.x,t.z))continue;
     dm.position.set(t.x,0,t.z);dm.rotation.set(0,t.r,0);dm.scale.setScalar(t.k);
     for(const [mesh,y] of parts){dm.position.y=t.y+y*t.k;dm.updateMatrix();mesh.setMatrixAt(n,dm.matrix)}n++}
   for(const [mesh] of parts){mesh.count=n;mesh.instanceMatrix.needsUpdate=true}
   let r=0;
-  for(let i=0;i<ROCKS.length&&r<RCAP;i++){const t=ROCKS[i],dx=t.x-cx,dz=t.z-cz;if(far(t.x,t.z,dx,dz))continue;
+  for(let i=0;i<ROCKS.length&&r<RCAP;i++){const t=ROCKS[i];if(far(t.x,t.z))continue;
     dm.position.set(t.x,t.y+t.k*.4,t.z);dm.rotation.set(t.r*5,t.r*9,0);dm.scale.set(t.k,t.k*.7,t.k);dm.updateMatrix();rocks.setMatrixAt(r++,dm.matrix)}
   rocks.count=r;rocks.instanceMatrix.needsUpdate=true;
 }
@@ -1141,11 +1145,12 @@ function updateWorld(dt){
   {const dx=F.x+fx*8-cam.position.x,dz=F.z+fz*8-cam.position.z,l=Math.hypot(dx,dz)||1;
    V.x=dx/l;V.z=dz/l;V.hf=Math.atan(Math.tan(cam.fov*Math.PI/360)*cam.aspect)}
   const sp2=split();if(sp2)chaseCam(cam2,S2,dt);
-  updateRoad(cam.position.x,cam.position.z);updateTrees(cam.position.x,cam.position.z);updatePicks(F.x,F.z,t0,sp2?S2.x:undefined,sp2?S2.z:undefined);
+  updateRoad(cam.position.x,cam.position.z);updateTrees(cam.position.x,cam.position.z,sp2?cam2.position.x:undefined,sp2?cam2.position.z:undefined);updatePicks(F.x,F.z,t0,sp2?S2.x:undefined,sp2?S2.z:undefined);
   bots.forEach(c=>{c.g.visible=G.bots&&vis(c.x,c.z,4,16)});
   remotes.forEach(c=>{c.g.visible=c.on&&vis(c.x,c.z,4,16)});
   S.g.visible=G.state!=='spec';
   sun.position.set(F.x+fx*38+30,F.y+60,F.z+fz*38+20);sun.target.position.set(F.x+fx*38,F.y,F.z+fz*38);   // stíny směrem dopředu
+  const local2=!!G.p2;far.visible=!local2;clouds.visible=!local2;sun.castShadow=!local2;renderer.shadowMap.enabled=!local2;
   far.position.set(F.x,0,F.z);clouds.position.set(F.x,0,F.z);clouds.rotation.y=t0*.004;
   sky.position.copy(cam.position);
   treeBiome(pF.s);
