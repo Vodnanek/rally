@@ -71,6 +71,7 @@ tr.me{background:rgba(255,90,54,.4);font-weight:700}
   <div class="chip"><small>Čas</small><span id="t">0:00.0</span></div>
   <div class="chip"><small>km/h</small><span id="s">0</span></div>
   <div class="chip"><small>Do cíle</small><span id="d">3000</span> m</div>
+  <div class="chip"><small>Nejlepší</small><span id="best">--</span></div>
   <div class="chip"><small>Sektor</small><span id="sec">1</span>/<span id="nsec">1</span></div>
   <div class="chip"><small>Δ best</small><span id="delta">--</span></div>
 </div>
@@ -1012,7 +1013,7 @@ function step(dt){
   }
   const finList=G.host?sim:[S];
   for(const c of finList){if(c===S&&(back||cpNext<CPS.length||missed))continue;if(c.fin===null&&c.s>=L)c.fin=G.t-(c.s-L)/Math.max(Math.abs(c.v),5)}
-  if(S.fin!==null&&!bestRecorded){bestRecorded=true;const prev=bestLapByMap[G.map];if(prev===undefined||S.fin<prev){bestLapByMap[G.map]=S.fin;bestGateTimesByMap[G.map]=gateTimes.slice()}}
+  if(S.fin!==null&&!bestRecorded){bestRecorded=true;const prev=bestLapByMap[G.map];if(prev===undefined||S.fin<prev){bestLapByMap[G.map]=S.fin;bestGateTimesByMap[G.map]=gateTimes.slice();try{localStorage.setItem('rally_best_'+G.map,String(S.fin))}catch(e){}updateMapOption(G.map)}}
   if(G.state==='run'&&S.fin!==null){G.state='done';setTimeout(showResults,1500)}
 }
 
@@ -1092,11 +1093,16 @@ function hud(){
   const bg=bestGateTimesByMap[G.map];let delta='--';
   if(bg&&gateTimes.length){const i=Math.min(gateTimes.length-1,bg.length-1);if(i>=0&&bg[i]!==undefined){const d=gateTimes[i]-bg[i];delta=(d>=0?'+':'')+d.toFixed(1)+' s'}}
   $('delta').textContent=delta;
+  $('best').textContent=bestLapByMap[G.map]!==undefined?fmt(bestLapByMap[G.map],1):'--';
   drawMinimap();
   if(G.ovMode&&t0-G.lastTbl>.3){G.lastTbl=t0;refreshOverlay()}
 }
+function loadBestTimes(){for(let i=0;i<MAPS.length;i++){const v=localStorage.getItem('rally_best_'+i);if(v!==null)bestLapByMap[i]=+v}}
+function mapOptionText(i){return MAPS[i].name+(bestLapByMap[i]!==undefined?' ('+fmt(bestLapByMap[i],1)+')':'')}
+function updateMapOption(i){const o=$('mapsel').options[i];if(o)o.textContent=mapOptionText(i)}
+loadBestTimes();
 let last=performance.now(),t0=0;
-MAPS.forEach((m,i)=>{const o=document.createElement('option');o.value=String(i);o.textContent=m.name;$('mapsel').appendChild(o)});
+MAPS.forEach((m,i)=>{const o=document.createElement('option');o.value=String(i);o.textContent=mapOptionText(i);$('mapsel').appendChild(o)});
 let savedMap=0;try{savedMap=+localStorage.getItem('rally_map')||0}catch(e){}
 G.map=clamp(savedMap,0,MAPS.length-1);buildMap(G.map);
 layout();updateWorld(0);hud();setOverlay('lobby');   // silnice, terén, brány i všechna auta jsou hotové před prvním snímkem
