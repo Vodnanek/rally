@@ -697,7 +697,7 @@ function layout(){
   cam2.position.set(S2.x-Math.sin(S2.h)*11,S2.y+5.5,S2.z+Math.cos(S2.h)*11);
 }
 function beginRace(go){
-  G.seenGo=go;G.go=go;G.racing=true;G.started=true;layout();G.t=0;G.sv=0;G.state='count';
+  G.seenGo=go;G.go=go;G.racing=true;G.started=true;layout();G.t=0;G.sv=0;S.sv=0;G.state='count';
   camsAspect();document.body.classList.toggle('two',split());
   cdShow('');setOverlay('off');
 }
@@ -1024,7 +1024,7 @@ function step(dt){
   }
   if(G.state!=='run'&&G.state!=='done')return;
   G.t+=dt;G.shake*=Math.max(0,1-6*dt);S.hit*=Math.max(0,1-6*dt);
-  G.sv+=((keys.r-keys.l)-G.sv)*Math.min(1,dt*9);
+  S.sv+=((keys.r-keys.l)-S.sv)*Math.min(1,dt*9);G.sv=S.sv;
   trackState(S);
   stepPlayer(S,keys,dt);
   if(G.p2){S2.sv+=((keys2.r-keys2.l)-S2.sv)*Math.min(1,dt*9);stepPlayer(S2,keys2,dt)}
@@ -1068,8 +1068,8 @@ function pose(c,dt,mode){
     tr=Math.atan2(groundH(c.x+rx,c.z+rz)-groundH(c.x-rx,c.z-rz),2)}
   const k=Math.min(1,dt*10);c.pitch+=(tp-c.pitch)*k;c.rollA+=(tr-c.rollA)*k;
   c.roll.rotation.x=c.pitch;
-  c.roll.rotation.z=c.rollA+(mode==='p'?G.sv*Math.min(1,Math.abs(c.v)/40)*.07:0);
-  c.wheels.forEach(o=>{o.w.rotation.x-=c.v*dt/.48;if(mode==='p'&&o.f)o.p.rotation.y=-G.sv*.5});
+    c.roll.rotation.z=c.rollA+(mode==='p'?c.sv*Math.min(1,Math.abs(c.v)/40)*.07:0);
+  c.wheels.forEach(o=>{o.w.rotation.x-=c.v*dt/.48;if(mode==='p'&&o.f)o.p.rotation.y=-c.sv*.5});
 }
 function focus(){if(G.state==='spec'){let b=null;remotes.forEach(c=>{if(c.on&&(!b||c.s>b.s))b=c});return b||S}return S}
 function chaseCam(cm,c,dt){    // kamera druhého hráče ve rozdělené obrazovce
