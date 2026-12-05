@@ -337,7 +337,7 @@ function vis(x,z,R,bub){const rx=x-cam.position.x,rz=z-cam.position.z,d=Math.hyp
   return Math.acos(al)<V.hf+Math.atan(R/d)+.16}
 function updateRoad(cx,cz){
   const F=MAP.fence;vi=0;fv=0;
-  const sx=split()?S2.x:null,sz=split()?S2.z:null;   // při hře dvou se silnice staví kolem obou kamer
+  const sp=split(),sx=sp?S2.x:null,sz=sp?S2.z:null;   // při hře dvou se silnice staví kolem obou kamer
   for(let k=0;k<TN-1&&vi<NV-48;k++){   // 2 m díly: stuha kopíruje stejnou výšku jako fyzika
     const mx=(TX[k]+TX[k+1])*.5,mz=(TZ[k]+TZ[k+1])*.5,dx=mx-cx,dz=mz-cz;
     const d1=dx*dx+dz*dz;
@@ -382,7 +382,7 @@ function scatter(){
   ROCKS.forEach((t,i)=>{const key=Math.floor(t.x/24)*4096+Math.floor(t.z/24)+1e9;let a=SGRID.get(key);if(!a)SGRID.set(key,a=[]);a.push(i)});
 }
 function updateTrees(cx,cz){
-  let n=0;const sx=split()?S2.x:null,sz=split()?S2.z:null;
+  let n=0;const sp=split(),sx=sp?S2.x:null,sz=sp?S2.z:null;
   const far=(x,z,dx,dz)=>dx*dx+dz*dz>345*345&&(sx===null||(x-sx)*(x-sx)+(z-sz)*(z-sz)>345*345);
   for(let i=0;i<TREES.length&&n<TCAP;i++){const t=TREES[i],dx=t.x-cx,dz=t.z-cz;if(far(t.x,t.z,dx,dz))continue;
     dm.position.set(t.x,0,t.z);dm.rotation.set(0,t.r,0);dm.scale.setScalar(t.k);
@@ -900,7 +900,7 @@ function settle(c,dt){      // výška nad terénem/rampou, skoky z hřebenů a 
 let CPS=[],cpNext=0,cpLast=START_S,cpPrev=START_S,cpPrevD=0,cpTurns=0,CPTOT=0;
 let VCPS=[],VCHIT=0,VCP_T=0,VCLAST=START_S,finWarn=0;   // VCLAST = poslední projetá zelená kontrola (bod návratu)   // fyzické (zelené) kontroly, které hráč vidí a dotykem je zruší
 let cp2Prev=START_S,cp2PrevD=0,cp2Next=0,cp2Last=START_S,VCHIT2=0,VCLAST2=START_S,VCP_T2=0,finWarn2=0;const R2={offT:0,lastD:0};   // stejné kontroly pro druhého hráče
-const R={wrongT:0,offT:0,last:'',tt:0,hold:0,lastD:0};
+const R={wrongT:0,offT:0,last:'',tt:0,lastD:0};
 const GATE_W=RIBBON,GATE_GRACE=25,GATE_GAP=50,TURN_K=1/90;   // brána = celá šířka silnice i s krajnicí, grace za branou, max. mezera, poloměr zatáčky
 function buildCheckpoints(){     // brána přes celou šířku silnice: na začátku, uprostřed a na konci každé zatáčky + po GATE_GAP metrech
   CPS=[];CPTOT=0;
@@ -1140,8 +1140,8 @@ function updateWorld(dt){
   cam.fov=G.fov;cam.updateProjectionMatrix();
   {const dx=F.x+fx*8-cam.position.x,dz=F.z+fz*8-cam.position.z,l=Math.hypot(dx,dz)||1;
    V.x=dx/l;V.z=dz/l;V.hf=Math.atan(Math.tan(cam.fov*Math.PI/360)*cam.aspect)}
-  if(split())chaseCam(cam2,S2,dt);
-  updateRoad(cam.position.x,cam.position.z);updateTrees(cam.position.x,cam.position.z);updatePicks(F.x,F.z,t0,split()?S2.x:undefined,split()?S2.z:undefined);
+  const sp2=split();if(sp2)chaseCam(cam2,S2,dt);
+  updateRoad(cam.position.x,cam.position.z);updateTrees(cam.position.x,cam.position.z);updatePicks(F.x,F.z,t0,sp2?S2.x:undefined,sp2?S2.z:undefined);
   bots.forEach(c=>{c.g.visible=G.bots&&vis(c.x,c.z,4,16)});
   remotes.forEach(c=>{c.g.visible=c.on&&vis(c.x,c.z,4,16)});
   S.g.visible=G.state!=='spec';
@@ -1183,7 +1183,7 @@ function loop(now){
   requestAnimationFrame(loop);
   const dt=Math.min((now-last)/1000,.05);last=now;t0+=dt;
   netFrame(dt);step(dt);updateWorld(dt);hud();
-  if(split())renderSplit();else{renderer.setScissorTest(false);renderer.setViewport(0,0,innerWidth,innerHeight);renderer.render(scene,cam)}
+  const sp3=split();if(sp3)renderSplit();else{renderer.setScissorTest(false);renderer.setViewport(0,0,innerWidth,innerHeight);renderer.render(scene,cam)}
 }
 requestAnimationFrame(loop);
 </script>
