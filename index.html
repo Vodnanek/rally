@@ -640,7 +640,7 @@ function layout(){
   let slot=0;
   bots.forEach(b=>{if(G.bots)setSlot(b,slot++)});
   if(hasMe())humansSorted().forEach(p=>setSlot(p.sameTab?S:getRemote(p),slot++));else setSlot(S,slot++);
-  S.boostM=15;PICKS.forEach(p=>p.on=true);cpNext=0;cpLast=START_S;R.wrongT=R.offT=0;R.last='';$('toast').style.opacity=0;
+  S.boostM=15;PICKS.forEach(p=>p.on=true);cpNext=0;cpLast=START_S;cpTurns=0;trackState(S);cpPrev=S.s;R.wrongT=R.offT=0;R.last='';$('toast').style.opacity=0;
   cam.position.set(S.x-Math.sin(S.h)*11,S.y+5.5,S.z+Math.cos(S.h)*11);
 }
 function beginRace(go){
@@ -829,24 +829,49 @@ function settle(c,dt){      // výška nad terénem/rampou, skoky z hřebenů a 
   c.gp=gH;
 }
 // ===== neviditelné kontroly: checkpointy, špatný směr, jízda mimo trať =====
-let CPS=[],cpNext=0,cpLast=START_S;const R={wrongT:0,offT:0,last:'',tt:0,hold:0};
-function buildCheckpoints(){CPS=[];for(let s=350;s<L-180;s+=350)CPS.push(s)}
+let CPS=[],cpNext=0,cpLast=START_S,cpPrev=START_S,cpTurns=0,CPTOT=0;const R={wrongT:0,offT:0,last:'',tt:0,hold:0};
+const GATE_W=HALF+4,GATE_TOL=8,GATE_GAP=50,TURN_K=1/90;   // šířka brány, tolerance za branou, max. mezera, poloměr zatáčky
+function buildCheckpoints(){     // neviditelná brána doprostřed každé zatáčky + po GATE_GAP metrech na rovinkách
+  CPS=[];CPTOT=0;
+  const minS=START_S+30,maxS=L-40,turns=[];
+  const i0=Math.max(0,Math.floor((minS-S0)/DS)),i1=Math.min(TN-2,Math.ceil((maxS-S0)/DS));
+  let i=i0;
+  while(i<=i1){
+    if(TK[i]<TURN_K){i++;continue}
+    let a=i,b=i;while(a>i0&&TK[a-1]>=TURN_K)a--;while(b<i1&&TK[b+1]>=TURN_K)b++;
+    let sw=0,ss=0;for(let k=a;k<=b;k++){sw+=TK[k];ss+=TK[k]*(S0+k*DS)}
+    turns.push(sw>0?ss/sw:S0+i*DS);    // vážený střed oblouku
+    i=b+1;
+  }
+  const fill=(from,to)=>{const gap=to-from,n=gap>GATE_GAP?Math.ceil(gap/GATE_GAP):1;
+    for(let j=1;j<n;j++)CPS.push({s:from+gap*j/n,turn:false})};
+  turns.sort((p,q)=>p-q);let prev=minS;
+  for(const s of turns){fill(prev,s);CPS.push({s,turn:true});CPTOT++;prev=s}
+  fill(prev,maxS);
+}
 function showToast(t,cls,ms){const el=$('toast');if(R.last!==t||el.className!==cls){el.textContent=t;el.className=cls;R.last=t}
   el.style.opacity=1;clearTimeout(R.tt);R.tt=setTimeout(()=>{el.style.opacity=0;R.last=''},ms||1800)}
 function respawn(msg){
   const s=cpLast+(cpLast===START_S?4:2),q=ptAt(s,P2);
   Object.assign(S,{s,d:0,x:q.x,z:q.z,h:Math.atan2(q.fx,-q.fz),vx:0,vz:0,v:0,w:0,vy:0,air:false,reset:true,boost:0,mud:false,pitch:0,rollA:0});
-  R.wrongT=R.offT=0;showToast(msg,'bad',2600);
+  cpPrev=S.s;R.wrongT=R.offT=0;showToast(msg,'bad',2600);
 }
 function checkRules(dt){        // vrací true, když hráče vrátily na trať
   if(G.state!=='run'||S.fin!==null)return false;
   // checkpointy: projet jimi musíš po silnici (nesmíš je přeskočit přes trávu)
+  const cur=S.s,prevS=cpPrev,moved=cur-prevS;cpPrev=cur;
+  // skok podél trati = přejetí na sousední rameno (typicky přes 180°) nebo přeskakování zkratek
+  if(moved>Math.max(9,Math.abs(S.v)*dt*3+3)){respawn('Zkratka! Vrať se na trať');return true}
+  // branou se musí projet po silnici: mezi minulou a dnešní polohou a blízko střednice.
+  // Kdo projede zatáčku poctivě, dostane za branou malou toleranci na seříznutí oblouku.
   while(cpNext<CPS.length){
-    const cs=CPS[cpNext];
-    if(S.s>=cs&&S.s<cs+25&&Math.abs(S.d)<=HALF+4){cpNext++;cpLast=cs;showToast('Checkpoint '+cpNext+'/'+CPS.length,'ok',1200)}
-    else break;
+    const g=CPS[cpNext];
+    if(g.s>cur)break;
+    if(!(g.s>prevS)||Math.abs(S.d)>GATE_W)break;
+    cpNext++;cpLast=g.s;
+    if(g.turn){cpTurns++;showToast('Kontrola '+cpTurns+'/'+CPTOT,'ok',1200)}
   }
-  if(cpNext<CPS.length&&S.s>CPS[cpNext]+25){respawn('Zkratka! Vrať se na trať');return true}
+  if(cpNext<CPS.length&&cur>CPS[cpNext].s+GATE_TOL){respawn('Zkratka! Vrať se na trať');return true}
   // špatný směr
   ptAt(S.s,P2);const al=P2.fx*S.vx+P2.fz*S.vz,hd=Math.cos(S.h-Math.atan2(P2.fx,-P2.fz));
   const wrong=al<-5||(hd<-.5&&Math.abs(S.v)>4);
