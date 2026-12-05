@@ -689,9 +689,9 @@ function layout(){
   bots.forEach(b=>{if(G.bots)setSlot(b,slot++)});
   if(G.p2){setSlot(S,slot++);setSlot(S2,slot++)}
   else if(hasMe())humansSorted().forEach(p=>setSlot(p.sameTab?S:getRemote(p),slot++));else setSlot(S,slot++);
-  S.boostM=15;S2.boostM=15;PICKS.forEach(p=>p.on=true);cpNext=0;cpLast=START_S;cpTurns=0;trackState(S);cpPrev=S.s;cpPrevD=S.d;R.wrongT=R.offT=0;R.last='';$('toast').style.opacity=0;
+  S.boostM=15;S2.boostM=15;PICKS.forEach(p=>p.on=true);cpNext=0;cpLast=START_S;cpTurns=0;trackState(S);cpPrev=S.s;cpPrevD=S.d;R.wrongT=R.offT=0;R.lastD=0;R.last='';$('toast').style.opacity=0;
   VCPS.forEach(v=>{v.on=true;v.on2=true;if(!v.g.parent)scene.add(v.g)});VCHIT=0;VCLAST=START_S;finWarn=0;clearTimeout(VCP_T);$('cptoast').style.opacity=0;
-  VCHIT2=0;VCLAST2=START_S;cp2Prev=START_S;cp2PrevD=0;cp2Next=0;cp2Last=START_S;R2.offT=0;finWarn2=0;$('cptoast2').style.opacity=0;
+  VCHIT2=0;VCLAST2=START_S;cp2Prev=START_S;cp2PrevD=0;cp2Next=0;cp2Last=START_S;R2.offT=0;R2.lastD=0;finWarn2=0;$('cptoast2').style.opacity=0;
   S2.g.visible=!!G.p2;trackState(S2);cp2Prev=S2.s;cp2PrevD=S2.d;
   cam.position.set(S.x-Math.sin(S.h)*11,S.y+5.5,S.z+Math.cos(S.h)*11);
   cam2.position.set(S2.x-Math.sin(S2.h)*11,S2.y+5.5,S2.z+Math.cos(S2.h)*11);
@@ -896,8 +896,8 @@ function settle(c,dt){      // výška nad terénem/rampou, skoky z hřebenů a 
 // ===== neviditelné kontroly: checkpointy, špatný směr, jízda mimo trať =====
 let CPS=[],cpNext=0,cpLast=START_S,cpPrev=START_S,cpPrevD=0,cpTurns=0,CPTOT=0;
 let VCPS=[],VCHIT=0,VCP_T=0,VCLAST=START_S,finWarn=0;   // VCLAST = poslední projetá zelená kontrola (bod návratu)   // fyzické (zelené) kontroly, které hráč vidí a dotykem je zruší
-let cp2Prev=START_S,cp2PrevD=0,cp2Next=0,cp2Last=START_S,VCHIT2=0,VCLAST2=START_S,VCP_T2=0,finWarn2=0;const R2={offT:0};   // stejné kontroly pro druhého hráče
-const R={wrongT:0,offT:0,last:'',tt:0,hold:0};
+let cp2Prev=START_S,cp2PrevD=0,cp2Next=0,cp2Last=START_S,VCHIT2=0,VCLAST2=START_S,VCP_T2=0,finWarn2=0;const R2={offT:0,lastD:0};   // stejné kontroly pro druhého hráče
+const R={wrongT:0,offT:0,last:'',tt:0,hold:0,lastD:0};
 const GATE_W=RIBBON,GATE_GRACE=25,GATE_GAP=50,TURN_K=1/90;   // brána = celá šířka silnice i s krajnicí, grace za branou, max. mezera, poloměr zatáčky
 function buildCheckpoints(){     // brána přes celou šířku silnice: na začátku, uprostřed a na konci každé zatáčky + po GATE_GAP metrech
   CPS=[];CPTOT=0;
@@ -950,7 +950,7 @@ function respawn(msg){
     while(k<CPS.length&&CPS[k].s<s-1){cpLast=CPS[k].s;k++}
     cpNext=k;
   }
-  cpPrev=S.s;cpPrevD=0;R.wrongT=R.offT=0;showToast(msg,'bad',2600);
+  cpPrev=S.s;cpPrevD=0;R.wrongT=R.offT=0;R.lastD=0;showToast(msg,'bad',2600);
 }
 function checkRules(dt){        // vrací true, když hráče vrátily na trať
   if(G.state!=='run'||S.fin!==null)return false;
@@ -989,7 +989,10 @@ function checkRules(dt){        // vrací true, když hráče vrátily na trať
   R.wrongT=wrong?R.wrongT+dt:Math.max(0,R.wrongT-dt*2);
   if(R.wrongT>1.2)showToast('Špatný směr!','warn',450);
   // mimo trať
-  const off=Math.abs(S.d)>HALF+.8;R.offT=off?R.offT+dt:0;
+  const off=Math.abs(S.d)>HALF+.8;const curAbsD=Math.abs(S.d);
+  if(off){if(curAbsD>R.lastD+0.1)R.offT+=dt;else if(curAbsD<R.lastD-0.1)R.offT=Math.max(0,R.offT-dt*2);else R.offT+=dt*0.5}
+  else R.offT=0;
+  R.lastD=curAbsD;
   if(R.offT>8){respawn('Vracíme tě na trať');return true}
   if(R.offT>2.5)showToast('Vrať se na trať!','warn',450);
   return false;
@@ -999,7 +1002,7 @@ function respawn2(msg){     // návrat druhého hráče: k poslední zelené kon
   if(!VCPS.length){base=START_S;for(const g of CPS){if(g.s<S2.s-12)base=g.s;else break}}
   const s=base+(base===START_S?4:2),q=ptAt(s,P2);
   Object.assign(S2,{s,d:0,x:q.x,z:q.z,h:Math.atan2(q.fx,-q.fz),vx:0,vz:0,v:0,w:0,vy:0,air:false,reset:true,boost:0,mud:false,pitch:0,rollA:0,sv:0});
-  cp2Prev=S2.s;cp2PrevD=0;R2.offT=0;
+  cp2Prev=S2.s;cp2PrevD=0;R2.offT=0;R2.lastD=0;
   if(base!==cp2Last){cp2Last=START_S;let k=0;while(k<CPS.length&&CPS[k].s<S2.s-1){cp2Last=CPS[k].s;k++}cp2Next=k}
   showToast('Hráč 2: '+msg,'bad',2400);
 }
@@ -1024,7 +1027,10 @@ function checkRules2(dt){   // pravidla pro druhého hráče: zkratky, brány, m
     cp2Next++;cp2Last=g.s;
   }
   if(cp2Next<CPS.length&&cur>CPS[cp2Next].s+GATE_GRACE){respawn2('Zkratka! Vrať se na trať');return true}
-  const off=Math.abs(S2.d)>HALF+.8;R2.offT=off?R2.offT+dt:0;
+  const off=Math.abs(S2.d)>HALF+.8;const curAbsD2=Math.abs(S2.d);
+  if(off){if(curAbsD2>R2.lastD+0.1)R2.offT+=dt;else if(curAbsD2<R2.lastD-0.1)R2.offT=Math.max(0,R2.offT-dt*2);else R2.offT+=dt*0.5}
+  else R2.offT=0;
+  R2.lastD=curAbsD2;
   if(R2.offT>8){respawn2('Vracíme tě na trať');return true}
   if(R2.offT>2.5)showToast('Hráč 2: vrať se na trať!','warn',450);
   return false;
