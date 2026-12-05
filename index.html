@@ -1049,6 +1049,7 @@ function step(dt){
   if(S.fin===null){active().forEach(o=>{if(o!==S&&o!==S2&&o.fin===null)carHit(o)});statics(S)}
   if(G.p2)localPair(S,S2);
   fenceHit(S);
+  if(G.p2)fenceHit(S2);
   trackState(S);
   if(G.p2){trackState(S2);statics(S2)}
   const sim=G.p2?[S,S2]:(G.bots?[S,...bots]:[S]);
