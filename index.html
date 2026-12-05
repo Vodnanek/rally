@@ -24,6 +24,7 @@ canvas{display:block}
 #fs{position:fixed;top:calc(env(safe-area-inset-top,0px) + 6px);right:calc(env(safe-area-inset-right,0px) + 10px);width:40px;height:40px;border-radius:12px;background:var(--panel);display:flex;align-items:center;justify-content:center;font-size:22px;z-index:20;border:1px solid rgba(255,255,255,.25)}
 /* na počítači s myší se ovládací tlačítka pro dotyk vůbec neukazují */
 @media (hover:hover) and (pointer:fine){#ctl{display:none}}
+#mm{position:fixed;right:calc(env(safe-area-inset-right,0px)+10px);bottom:calc(env(safe-area-inset-bottom,0px)+10px);width:150px;height:150px;border-radius:14px;background:rgba(10,12,16,.45);border:1px solid rgba(255,255,255,.2);z-index:5;pointer-events:none}
 #hud2{position:fixed;top:calc(env(safe-area-inset-top,0px) + 44px);left:0;right:0;display:none;justify-content:center;gap:6px;pointer-events:none}
 #cptoast2{position:fixed;top:calc(env(safe-area-inset-top,0px) + 5px);left:75%;transform:translateX(-50%);padding:2px 9px;border-radius:8px;font-weight:700;font-size:12px;line-height:1.35;background:rgba(22,163,74,.9);color:#fff;opacity:0;transition:opacity .18s;pointer-events:none;z-index:16;white-space:nowrap;display:none}
 #splitline{position:fixed;left:50%;top:0;bottom:0;width:2px;margin-left:-1px;background:rgba(255,255,255,.4);z-index:1;display:none;pointer-events:none}
@@ -70,7 +71,10 @@ tr.me{background:rgba(255,90,54,.4);font-weight:700}
   <div class="chip"><small>Čas</small><span id="t">0:00.0</span></div>
   <div class="chip"><small>km/h</small><span id="s">0</span></div>
   <div class="chip"><small>Do cíle</small><span id="d">3000</span> m</div>
+  <div class="chip"><small>Sektor</small><span id="sec">1</span>/<span id="nsec">1</span></div>
+  <div class="chip"><small>Δ best</small><span id="delta">--</span></div>
 </div>
+<canvas id="mm" width="160" height="160"></canvas>
 <div id="fs" title="Celá obrazovka">⛶</div>
 <div id="toast"></div>
 <div id="cptoast"></div>
@@ -148,7 +152,9 @@ const MAPS=[
   bio:B3(0xd9b878,[0x7a7f3c,0x8f9648,0xa5ad5c]),hz:0xf3dcb8,top:0x6aa2d8,fence:false,toff:6,tp:.3,rp:.85,mud:2,orb:[320,3],hill:.6,asph:[0x4a4640,0x524e47]},
  {name:'Rally – ostré zatáčky 90°–180°',gen:{turtle:[['S',160],['R',90,18],['S',70],['L',90,18],['S',60],['R',180,24],['S',150],['L',90,16],['S',40],['L',90,16],['S',120],['R',135,22],['S',100],['L',135,22],['S',120],['R',180,26],['S',160],['L',180,26],['S',140],
    ['R',90,20],['S',110],['R',90,20],['S',230],['L',90,18],['S',70],['R',180,24],['S',260],['L',90,16],['R',90,16],['S',60],['L',90,16],['R',90,16],['S',360],['R',90,22],['S',300]]},
-  fold:true,we:(x,z)=>2.2*Math.sin(x*.006+z*.0045)+1.5*Math.sin(x*.011-z*.008+1)+.8*Math.sin(z*.017+x*.013),w:mkw([[0,1,0]]),bio:B3(0x6b8f4a,[0x24592b,0x2f6e34,0x3d8540]),hz:0xd3e3ee,top:0x4b86c8,fence:false,toff:7,tp:.9,rp:.7,mud:3,orb:[300,3],hill:.9,asph:[0x6b5d4b,0x75664f]}
+  fold:true,we:(x,z)=>2.2*Math.sin(x*.006+z*.0045)+1.5*Math.sin(x*.011-z*.008+1)+.8*Math.sin(z*.017+x*.013),w:mkw([[0,1,0]]),bio:B3(0x6b8f4a,[0x24592b,0x2f6e34,0x3d8540]),hz:0xd3e3ee,top:0x4b86c8,fence:false,toff:7,tp:.9,rp:.7,mud:3,orb:[300,3],hill:.9,asph:[0x6b5d4b,0x75664f]},
+ {name:'Hory – velké převýšení',len:3400,gen:{zc:[[70,.008,0],[100,.003,1],[14,.02,2],[120,.0012,0]]},w:mkw([[18,.005,0],[30,.0017,1],[6,.013,0]]),
+  bio:B3(0x7fb0ac,[0x2f5f5c,0x3d7370,0x5a8f8a]),hz:0xdfefff,top:0x5a9fd6,fence:false,toff:5,tp:.8,rp:.75,mud:2,orb:[340,3],hill:2.4,asph:[0x44484f,0x4c5058]}
 ];
 let MAP=MAPS[0],L=3000;
 let TN=0,TX,TZ,TFX,TFZ,TE,TK;const TGRID=new Map();
@@ -668,6 +674,7 @@ function layout(){
   bots.forEach(b=>{if(G.bots)setSlot(b,slot++)});
   if(hasMe())humansSorted().forEach(p=>setSlot(p.sameTab?S:getRemote(p),slot++));else setSlot(S,slot++);
   S.boostM=15;PICKS.forEach(p=>p.on=true);cpNext=0;cpLast=START_S;cpTurns=0;trackState(S);cpPrev=S.s;cpPrevD=S.d;R.wrongT=R.offT=0;R.lastD=0;R.last='';$('toast').style.opacity=0;
+  gateTimes=[];sectorStartT=0;bestRecorded=false;
   VCPS.forEach(v=>{v.on1=true;if(!v.g1.parent)scene.add(v.g1)});VCHIT=0;VCLAST=START_S;finWarn=0;clearTimeout(VCP_T);$('cptoast').style.opacity=0;
   cam.position.set(S.x-Math.sin(S.h)*11,S.y+5.5,S.z+Math.cos(S.h)*11);
 }
@@ -800,7 +807,7 @@ function stepPlayer(c,inp,dt){   // stejná fyzika pro hráče 1 i hráče 2; in
   let vf=c.vx*fx+c.vz*fz,vl=c.vx*rx+c.vz*rz;
   let steer=c.sv,gas=run&&inp.g,brake=run&&inp.b,bo=run&&inp.o;
   if(!run){ptAt(c.s,P2);let e=Math.atan2(P2.fx,-P2.fz)-c.h;e=Math.atan2(Math.sin(e),Math.cos(e));steer=clamp(e*2-c.d*.04,-1,1);brake=vf>1}
-  const onRoad=Math.abs(c.d)<=HALF+.8;
+  const onRoad=Math.abs(c.d)<=RIBBON;
   let vmax=onRoad?64:24,grip=onRoad?9:3.2;
   if(c.mud){vmax=Math.min(vmax,20);grip=2.2}
   const boosting=bo&&c.boostM>0;
@@ -870,6 +877,7 @@ function settle(c,dt){      // výška nad terénem/rampou, skoky z hřebenů a 
 let CPS=[],cpNext=0,cpLast=START_S,cpPrev=START_S,cpPrevD=0,cpTurns=0,CPTOT=0;
 let VCPS=[],VCHIT=0,VCP_T=0,VCLAST=START_S,finWarn=0;   // VCLAST = poslední projetá zelená kontrola (bod návratu)   // fyzické (zelené) kontroly, které hráč vidí a dotykem je zruší
 const R={wrongT:0,offT:0,last:'',tt:0,lastD:0};
+let gateTimes=[],sectorStartT=0,bestRecorded=false,bestLapByMap=[],bestGateTimesByMap=[];
 const GATE_W=RIBBON,GATE_GRACE=25,GATE_GAP=50,TURN_K=1/90;   // brána = celá šířka silnice i s krajnicí, grace za branou, max. mezera, poloměr zatáčky
 function buildCheckpoints(){     // brána přes celou šířku silnice: na začátku, uprostřed a na konci každé zatáčky + po GATE_GAP metrech
   CPS=[];CPTOT=0;
@@ -994,6 +1002,7 @@ function step(dt){
   for(const c of sim){if(c===S||G.host)c.mud=inMud(c);settle(c,dt)}
   for(const c of [S])if(c.fin===null)for(const p of PICKS)if(p.on&&Math.abs(p.z-c.z)<4&&Math.hypot(p.x-c.x,p.z-c.z)<2.6&&Math.abs(c.y+.9-p.y-1.4)<2.4){p.on=false;c.boostM=Math.min(100,c.boostM+ORB_FILL)}
   const back=checkRules(dt);
+  while(gateTimes.length<cpNext){gateTimes.push(G.t);sectorStartT=G.t}
   // cíl platí jen s projetými kontrolami: všechny neviditelné brány i všechny zelené
   const missed=VCPS.length>0&&VCHIT<VCPS.length;
   if(S.s<L-6)finWarn=0;
@@ -1003,6 +1012,7 @@ function step(dt){
   }
   const finList=G.host?sim:[S];
   for(const c of finList){if(c===S&&(back||cpNext<CPS.length||missed))continue;if(c.fin===null&&c.s>=L)c.fin=G.t-(c.s-L)/Math.max(Math.abs(c.v),5)}
+  if(S.fin!==null&&!bestRecorded){bestRecorded=true;const prev=bestLapByMap[G.map];if(prev===undefined||S.fin<prev){bestLapByMap[G.map]=S.fin;bestGateTimesByMap[G.map]=gateTimes.slice()}}
   if(G.state==='run'&&S.fin!==null){G.state='done';setTimeout(showResults,1500)}
 }
 
@@ -1061,12 +1071,28 @@ function updateWorld(dt){
   sky.position.copy(cam.position);
   treeBiome(pF.s);
 }
+function drawMinimap(){
+  const c=$('mm');if(!c)return;const ctx=c.getContext('2d'),w=c.width,h=c.height;ctx.clearRect(0,0,w,h);
+  let minX=1e9,maxX=-1e9,minZ=1e9,maxZ=-1e9;for(let k=0;k<TN;k+=4){minX=Math.min(minX,TX[k]);maxX=Math.max(maxX,TX[k]);minZ=Math.min(minZ,TZ[k]);maxZ=Math.max(maxZ,TZ[k])}
+  const pad=10,sc=Math.min((w-2*pad)/(maxX-minX||1),(h-2*pad)/(maxZ-minZ||1));
+  const ox=pad+(w-2*pad-(maxX-minX)*sc)/2-minX*sc,oy=pad+(h-2*pad-(maxZ-minZ)*sc)/2-minZ*sc;
+  ctx.strokeStyle='rgba(255,255,255,.55)';ctx.lineWidth=2;ctx.beginPath();
+  for(let k=0;k<TN;k+=3){const x=TX[k]*sc+ox,y=TZ[k]*sc+oy;if(k===0)ctx.moveTo(x,y);else ctx.lineTo(x,y)}ctx.stroke();
+  const dot=(x,z,col,r=3)=>{ctx.fillStyle=col;ctx.beginPath();ctx.arc(x*sc+ox,z*sc+oy,r,0,Math.PI*2);ctx.fill()};
+  dot(S.x,S.z,'#ff5a36',4);bots.forEach(b=>dot(b.x,b.z,'#facc15'));remotes.forEach(r=>{if(r.on)dot(r.x,r.z,'#38bdf8')});
+}
 function hud(){
   $('p').textContent=rank(S);$('np').textContent=active().length;
   $('t').textContent=fmt(S.fin!==null?S.fin:Math.max(0,G.t),1);
   $('s').textContent=Math.round(Math.abs(S.v)*3.6*.8);
   $('d').textContent=Math.max(0,Math.round(L-S.s));
   $('bfill').style.height=Math.round(S.boostM)+'%';
+  $('sec').textContent=Math.min((cpNext||0)+1,Math.max(1,CPS.length));
+  $('nsec').textContent=Math.max(1,CPS.length);
+  const bg=bestGateTimesByMap[G.map];let delta='--';
+  if(bg&&gateTimes.length){const i=Math.min(gateTimes.length-1,bg.length-1);if(i>=0&&bg[i]!==undefined){const d=gateTimes[i]-bg[i];delta=(d>=0?'+':'')+d.toFixed(1)+' s'}}
+  $('delta').textContent=delta;
+  drawMinimap();
   if(G.ovMode&&t0-G.lastTbl>.3){G.lastTbl=t0;refreshOverlay()}
 }
 let last=performance.now(),t0=0;
