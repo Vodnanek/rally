@@ -965,7 +965,7 @@ function checkRules(dt){        // vrací true, když hráče vrátily na trať
     if(!v.on||v.s<gLo||v.s>gHi||Math.abs(S.d)>HALF+3)continue;
     if(k!==VCHIT){        // přeskočil jsi předchozí kontrolu → tahle se nepočítá a zůstane stát
       showToast('Neprojel jsi kontrolu '+(VCHIT+1)+'/'+VCPS.length+'! Tuhle nejde sebrat','bad',1800);break}
-    v.on=false;if(!v.on2)scene.remove(v.g);VCLAST=v.s;VCHIT++;cpToast('Kontrola '+VCHIT+'/'+VCPS.length);break}
+    v.on=false;if(v.g&&v.g.parent)scene.remove(v.g);VCLAST=v.s;VCHIT++;cpToast('Kontrola '+VCHIT+'/'+VCPS.length);break}
   // brána je příčka přes celou šířku silnice v místě zatáčky: rozhoduje příčná poloha
   // přesně v místě brany (ne až na konci framu), takže jízda po vnitřní stopě projde
   // a projetí travou mimo silnici ne. Kdo ji mine mimo silnici, dostane ještě
@@ -1012,7 +1012,7 @@ function checkRules2(dt){   // pravidla pro druhého hráče: zkratky, brány, m
     const v=VCPS[k];
     if(!v.on2||v.s<gLo||v.s>gHi||Math.abs(S2.d)>HALF+3)continue;
     if(k!==VCHIT2){cpToast2('Kontrola '+(VCHIT2+1)+'/'+VCPS.length+' nejde sebrat');break}
-    v.on2=false;if(!v.on)scene.remove(v.g);VCLAST2=v.s;VCHIT2++;cpToast2('Hráč 2: '+VCHIT2+'/'+VCPS.length);break}
+    v.on2=false;if(v.g&&v.g.parent)scene.remove(v.g);VCLAST2=v.s;VCHIT2++;cpToast2('Hráč 2: '+VCHIT2+'/'+VCPS.length);break}
   // brány: stejná kontrola jako u hráče 1, aby nešlo zkracovat mimo trať
   const span=Math.max(cur-prevS,0);
   while(cp2Next<CPS.length){
