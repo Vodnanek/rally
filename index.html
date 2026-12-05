@@ -643,7 +643,7 @@ function layout(){
   bots.forEach(b=>{if(G.bots)setSlot(b,slot++)});
   if(hasMe())humansSorted().forEach(p=>setSlot(p.sameTab?S:getRemote(p),slot++));else setSlot(S,slot++);
   S.boostM=15;PICKS.forEach(p=>p.on=true);cpNext=0;cpLast=START_S;cpTurns=0;trackState(S);cpPrev=S.s;cpPrevD=S.d;R.wrongT=R.offT=0;R.last='';$('toast').style.opacity=0;
-  VCPS.forEach(v=>{v.on=true;if(!v.g.parent)scene.add(v.g)});VCHIT=0;clearTimeout(VCP_T);$('cptoast').style.opacity=0;
+  VCPS.forEach(v=>{v.on=true;if(!v.g.parent)scene.add(v.g)});VCHIT=0;VCLAST=START_S;clearTimeout(VCP_T);$('cptoast').style.opacity=0;
   cam.position.set(S.x-Math.sin(S.h)*11,S.y+5.5,S.z+Math.cos(S.h)*11);
 }
 function beginRace(go){
@@ -833,7 +833,7 @@ function settle(c,dt){      // výška nad terénem/rampou, skoky z hřebenů a 
 }
 // ===== neviditelné kontroly: checkpointy, špatný směr, jízda mimo trať =====
 let CPS=[],cpNext=0,cpLast=START_S,cpPrev=START_S,cpPrevD=0,cpTurns=0,CPTOT=0;
-let VCPS=[],VCHIT=0,VCP_T=0;   // fyzické (zelené) kontroly, které hráč vidí a dotykem je zruší
+let VCPS=[],VCHIT=0,VCP_T=0,VCLAST=START_S;   // VCLAST = poslední projetá zelená kontrola (bod návratu)   // fyzické (zelené) kontroly, které hráč vidí a dotykem je zruší
 const R={wrongT:0,offT:0,last:'',tt:0,hold:0};
 const GATE_W=RIBBON,GATE_GRACE=25,GATE_GAP=50,TURN_K=1/90;   // brána = celá šířka silnice i s krajnicí, grace za branou, max. mezera, poloměr zatáčky
 function buildCheckpoints(){     // brána přes celou šířku silnice: na začátku, uprostřed a na konci každé zatáčky + po GATE_GAP metrech
@@ -857,7 +857,7 @@ function buildCheckpoints(){     // brána přes celou šířku silnice: na zač
   fill(prev,maxS);
   CPTOT=CPS.filter(g=>g.turn).length;
   // fyzické kontroly: na rally je vidět zelená brána v každé zatáčce
-  VCPS=[];VCHIT=0;
+  VCPS=[];VCHIT=0;VCLAST=START_S;
   if(MAP.name.indexOf('Rally')===0)CPS.filter(g=>g.turn).forEach(g=>VCPS.push({s:g.s,g:cpGate(g.s),on:true}));
 }
 function cpGate(s){        // zelená brána stejného tvaru jako START/CÍL, ale celá zelená
@@ -875,8 +875,14 @@ function cpToast(t){       // malé oznámení jen pro viditelné kontroly, v pr
 function showToast(t,cls,ms){const el=$('toast');if(R.last!==t||el.className!==cls){el.textContent=t;el.className=cls;R.last=t}
   el.style.opacity=1;clearTimeout(R.tt);R.tt=setTimeout(()=>{el.style.opacity=0;R.last=''},ms||1800)}
 function respawn(msg){
-  const s=cpLast+(cpLast===START_S?4:2),q=ptAt(s,P2);
+  // na rally se vracíme k poslední zelené kontrole, kterou jsem projel (jinak k poslední neviditelné)
+  const base=VCPS.length?VCLAST:cpLast,s=base+(base===START_S?4:2),q=ptAt(s,P2);
   Object.assign(S,{s,d:0,x:q.x,z:q.z,h:Math.atan2(q.fx,-q.fz),vx:0,vz:0,v:0,w:0,vy:0,air:false,reset:true,boost:0,mud:false,pitch:0,rollA:0});
+  if(base!==cpLast){       // posun i pořadí neviditelných bran na místo návratu
+    cpLast=START_S;let k=0;
+    while(k<CPS.length&&CPS[k].s<s-1){cpLast=CPS[k].s;k++}
+    cpNext=k;
+  }
   cpPrev=S.s;cpPrevD=0;R.wrongT=R.offT=0;showToast(msg,'bad',2600);
 }
 function checkRules(dt){        // vrací true, když hráče vrátily na trať
@@ -887,7 +893,7 @@ function checkRules(dt){        // vrací true, když hráče vrátily na trať
   if(moved>Math.max(9,Math.abs(S.v)*dt*3+3)){respawn('Zkratka! Vrať se na trať');return true}
   // fyzická zelená kontrola: stačí se jí dotknout, zmizí a započítá se
   for(const v of VCPS)if(v.on&&v.s>prevS-2.5&&v.s<cur+2.5&&Math.abs(S.d)<=HALF+3){
-    v.on=false;scene.remove(v.g);VCHIT++;cpToast('Kontrola '+VCHIT+'/'+VCPS.length);break}
+    v.on=false;scene.remove(v.g);VCLAST=v.s;VCHIT++;cpToast('Kontrola '+VCHIT+'/'+VCPS.length);break}
   // brána je příčka přes celou šířku silnice v místě zatáčky: rozhoduje příčná poloha
   // přesně v místě brany (ne až na konci framu), takže jízda po vnitřní stopě projde
   // a projetí travou mimo silnici ne. Kdo ji mine mimo silnici, dostane ještě
