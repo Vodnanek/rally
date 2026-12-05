@@ -24,6 +24,7 @@ canvas{display:block}
 #fs{position:fixed;top:calc(env(safe-area-inset-top,0px) + 6px);right:calc(env(safe-area-inset-right,0px) + 10px);width:40px;height:40px;border-radius:12px;background:var(--panel);display:flex;align-items:center;justify-content:center;font-size:22px;z-index:20;border:1px solid rgba(255,255,255,.25)}
 #toast{position:fixed;top:calc(env(safe-area-inset-top,0px) + 62px);left:50%;transform:translateX(-50%);padding:10px 20px;border-radius:14px;font-weight:800;font-size:21px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:15;white-space:nowrap;text-shadow:0 2px 6px rgba(0,0,0,.4)}
 #toast.bad{background:rgba(200,40,30,.92)}#toast.warn{background:rgba(230,130,20,.92)}#toast.ok{background:rgba(30,140,70,.92)}
+#cptoast{position:fixed;top:calc(env(safe-area-inset-top,0px) + 5px);left:50%;transform:translateX(-50%);padding:2px 9px;border-radius:8px;font-weight:700;font-size:12px;line-height:1.35;background:rgba(22,163,74,.9);color:#fff;opacity:0;transition:opacity .18s;pointer-events:none;z-index:16;white-space:nowrap}
 #cd{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;font-size:30vmin;font-weight:800;text-shadow:0 4px 24px rgba(0,0,0,.6);pointer-events:none}
 #ov{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.45);padding:12px}
 #card{background:var(--panel);border-radius:20px;padding:18px 22px;text-align:center;max-width:440px;width:100%;max-height:88vh;overflow:auto}
@@ -59,6 +60,7 @@ tr.me{background:rgba(255,90,54,.4);font-weight:700}
 </div>
 <div id="fs" title="Celá obrazovka">⛶</div>
 <div id="toast"></div>
+<div id="cptoast"></div>
 <div id="cd"></div>
 <div id="ctl">
   <div id="steer"><div class="btn" id="bl"><span>◀</span></div><div class="btn" id="br"><span>▶</span></div></div>
@@ -430,7 +432,7 @@ function paintSky(){
   for(let i=0;i<sp.count;i++){const t=Math.pow(Math.max(0,sp.getY(i)/520),.55);c.copy(h).lerp(top,t);skyCol[i*3]=c.r;skyCol[i*3+1]=c.g;skyCol[i*3+2]=c.b}
   skyG.attributes.color.needsUpdate=true;scene.background.set(MAP.hz);scene.fog.color.set(MAP.hz);
 }
-function clearMap(){mapObjs.forEach(o=>{scene.remove(o);if(o.geometry)o.geometry.dispose()});mapObjs.length=0;MUDS.length=0;PICKS.length=0;POSTS.length=0;orbs=halo=null}
+function clearMap(){mapObjs.forEach(o=>{scene.remove(o);if(o.geometry)o.geometry.dispose()});mapObjs.length=0;MUDS.length=0;PICKS.length=0;POSTS.length=0;VCPS.length=0;orbs=halo=null}
 function buildMap(id){
   clearMap();MAP=MAPS[id];if(!MAP.rgb)MAP.rgb=MAP.bio.map(b=>rgb(b[0]));buildTrack();
   cA=C(MAP.asph[0]);cB=C(MAP.asph[1]);
@@ -641,6 +643,7 @@ function layout(){
   bots.forEach(b=>{if(G.bots)setSlot(b,slot++)});
   if(hasMe())humansSorted().forEach(p=>setSlot(p.sameTab?S:getRemote(p),slot++));else setSlot(S,slot++);
   S.boostM=15;PICKS.forEach(p=>p.on=true);cpNext=0;cpLast=START_S;cpTurns=0;trackState(S);cpPrev=S.s;cpPrevD=S.d;R.wrongT=R.offT=0;R.last='';$('toast').style.opacity=0;
+  VCPS.forEach(v=>{v.on=true;if(!v.g.parent)scene.add(v.g)});VCHIT=0;clearTimeout(VCP_T);$('cptoast').style.opacity=0;
   cam.position.set(S.x-Math.sin(S.h)*11,S.y+5.5,S.z+Math.cos(S.h)*11);
 }
 function beginRace(go){
@@ -829,7 +832,9 @@ function settle(c,dt){      // výška nad terénem/rampou, skoky z hřebenů a 
   c.gp=gH;
 }
 // ===== neviditelné kontroly: checkpointy, špatný směr, jízda mimo trať =====
-let CPS=[],cpNext=0,cpLast=START_S,cpPrev=START_S,cpPrevD=0,cpTurns=0,CPTOT=0;const R={wrongT:0,offT:0,last:'',tt:0,hold:0};
+let CPS=[],cpNext=0,cpLast=START_S,cpPrev=START_S,cpPrevD=0,cpTurns=0,CPTOT=0;
+let VCPS=[],VCHIT=0,VCP_T=0;   // fyzické (zelené) kontroly, které hráč vidí a dotykem je zruší
+const R={wrongT:0,offT:0,last:'',tt:0,hold:0};
 const GATE_W=RIBBON,GATE_GRACE=25,GATE_GAP=50,TURN_K=1/90;   // brána = celá šířka silnice i s krajnicí, grace za branou, max. mezera, poloměr zatáčky
 function buildCheckpoints(){     // brána přes celou šířku silnice: na začátku, uprostřed a na konci každé zatáčky + po GATE_GAP metrech
   CPS=[];CPTOT=0;
@@ -851,6 +856,21 @@ function buildCheckpoints(){     // brána přes celou šířku silnice: na zač
   for(const g of marks){if(g.s<=minS)continue;fill(prev,g.s);push(g.s,g.turn);prev=g.s}
   fill(prev,maxS);
   CPTOT=CPS.filter(g=>g.turn).length;
+  // fyzické kontroly: na rally je vidět zelená brána v každé zatáčce
+  VCPS=[];VCHIT=0;
+  if(MAP.name.indexOf('Rally')===0)CPS.filter(g=>g.turn).forEach(g=>VCPS.push({s:g.s,g:cpGate(g.s),on:true}));
+}
+function cpGate(s){        // zelená brána stejného tvaru jako START/CÍL, ale celá zelená
+  const g=new THREE.Group(),w=HALF+1.8,q=ptAt(s,P2),pm=M(0x22c55e);
+  [-w,w].forEach(x=>{const p=new THREE.Mesh(new THREE.CylinderGeometry(.35,.45,10,8),pm);p.position.set(x,5,0);p.castShadow=true;g.add(p)});
+  const ban=new THREE.Mesh(new THREE.BoxGeometry(2*w,2.6,.5),new THREE.MeshBasicMaterial({color:0x16a34a}));ban.position.y=9;g.add(ban);
+  const ln=new THREE.Mesh(new THREE.PlaneGeometry(2*HALF,2.4),new THREE.MeshBasicMaterial({color:0x4ade80}));
+  ln.rotation.x=-Math.PI/2;ln.position.y=.08;g.add(ln);
+  g.position.set(q.x,q.e,q.z);g.rotation.y=-Math.atan2(q.fx,-q.fz);return add(g);
+}
+function cpToast(t){       // malé oznámení jen pro viditelné kontroly, v pruhu úplně nahoře
+  const el=$('cptoast');el.textContent=t;el.style.opacity=1;clearTimeout(VCP_T);
+  VCP_T=setTimeout(()=>{el.style.opacity=0},1400);
 }
 function showToast(t,cls,ms){const el=$('toast');if(R.last!==t||el.className!==cls){el.textContent=t;el.className=cls;R.last=t}
   el.style.opacity=1;clearTimeout(R.tt);R.tt=setTimeout(()=>{el.style.opacity=0;R.last=''},ms||1800)}
@@ -865,6 +885,9 @@ function checkRules(dt){        // vrací true, když hráče vrátily na trať
   const cur=S.s,prevS=cpPrev,prevD=cpPrevD,moved=cur-prevS;cpPrev=cur;cpPrevD=S.d;
   // skok podél trati = přejetí na sousední rameno (typicky přes 180°) nebo přeskakování zkratek
   if(moved>Math.max(9,Math.abs(S.v)*dt*3+3)){respawn('Zkratka! Vrať se na trať');return true}
+  // fyzická zelená kontrola: stačí se jí dotknout, zmizí a započítá se
+  for(const v of VCPS)if(v.on&&v.s>prevS-2.5&&v.s<cur+2.5&&Math.abs(S.d)<=HALF+3){
+    v.on=false;scene.remove(v.g);VCHIT++;cpToast('Kontrola '+VCHIT+'/'+VCPS.length);break}
   // brána je příčka přes celou šířku silnice v místě zatáčky: rozhoduje příčná poloha
   // přesně v místě brany (ne až na konci framu), takže jízda po vnitřní stopě projde
   // a projetí travou mimo silnici ne. Kdo ji mine mimo silnici, dostane ještě
@@ -877,7 +900,7 @@ function checkRules(dt){        // vrací true, když hráče vrátily na trať
     const lat=g.s>prevS?gd:S.d;      // přes branou: poloha v místě brany, jinak už jen aktuální
     if(Math.abs(lat)>GATE_W)break;
     cpNext++;cpLast=g.s;
-    if(g.turn){cpTurns++;showToast('Kontrola '+cpTurns+'/'+CPTOT,'ok',1200)}
+    if(g.turn)cpTurns++;     // neviditelné brány se hlásí jen vrácením na trať, žádné oznámení
   }
   if(cpNext<CPS.length&&cur>CPS[cpNext].s+GATE_GRACE){respawn('Zkratka! Vrať se na trať');return true}
   // špatný směr
