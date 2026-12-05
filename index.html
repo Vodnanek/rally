@@ -830,7 +830,7 @@ function settle(c,dt){      // výška nad terénem/rampou, skoky z hřebenů a 
 }
 // ===== neviditelné kontroly: checkpointy, špatný směr, jízda mimo trať =====
 let CPS=[],cpNext=0,cpLast=START_S,cpPrev=START_S,cpPrevD=0,cpTurns=0,CPTOT=0;const R={wrongT:0,offT:0,last:'',tt:0,hold:0};
-const GATE_W=RIBBON,GATE_TOL=8,GATE_GAP=50,TURN_K=1/90;   // brána = celá šířka silnice i s krajnicí, tolerance za branou, max. mezera, poloměr zatáčky
+const GATE_W=RIBBON,GATE_GRACE=25,GATE_GAP=50,TURN_K=1/90;   // brána = celá šířka silnice i s krajnicí, grace za branou, max. mezera, poloměr zatáčky
 function buildCheckpoints(){     // brána přes celou šířku silnice: na začátku, uprostřed a na konci každé zatáčky + po GATE_GAP metrech
   CPS=[];CPTOT=0;
   const minS=START_S+30,maxS=L-40,marks=[];
@@ -867,18 +867,19 @@ function checkRules(dt){        // vrací true, když hráče vrátily na trať
   if(moved>Math.max(9,Math.abs(S.v)*dt*3+3)){respawn('Zkratka! Vrať se na trať');return true}
   // brána je příčka přes celou šířku silnice v místě zatáčky: rozhoduje příčná poloha
   // přesně v místě brany (ne až na konci framu), takže jízda po vnitřní stopě projde
-  // a projetí travou mimo silnici ne.
+  // a projetí travou mimo silnici ne. Kdo ji mine mimo silnici, dostane ještě
+  // GATE_GRACE metrů na to vrátit se na trať – jinak ho to vrátí zpět.
   const span=Math.max(cur-prevS,0);
   while(cpNext<CPS.length){
     const g=CPS[cpNext];
     if(g.s>cur)break;
-    if(!(g.s>prevS))break;
     const t=span>0?(g.s-prevS)/span:1,gd=prevD+(S.d-prevD)*t;
-    if(Math.abs(gd)>GATE_W)break;
+    const lat=g.s>prevS?gd:S.d;      // přes branou: poloha v místě brany, jinak už jen aktuální
+    if(Math.abs(lat)>GATE_W)break;
     cpNext++;cpLast=g.s;
     if(g.turn){cpTurns++;showToast('Kontrola '+cpTurns+'/'+CPTOT,'ok',1200)}
   }
-  if(cpNext<CPS.length&&cur>CPS[cpNext].s+GATE_TOL){respawn('Zkratka! Vrať se na trať');return true}
+  if(cpNext<CPS.length&&cur>CPS[cpNext].s+GATE_GRACE){respawn('Zkratka! Vrať se na trať');return true}
   // špatný směr
   ptAt(S.s,P2);const al=P2.fx*S.vx+P2.fz*S.vz,hd=Math.cos(S.h-Math.atan2(P2.fx,-P2.fz));
   const wrong=al<-5||(hd<-.5&&Math.abs(S.v)>4);
