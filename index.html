@@ -925,12 +925,12 @@ function checkRules(dt){        // vrací true, když hráče vrátily na trať
   // checkpointy: projet jimi musíš po silnici (nesmíš je přeskočit přes trávu)
   const cur=S.s,prevS=cpPrev,prevD=cpPrevD,moved=cur-prevS;cpPrev=cur;cpPrevD=S.d;
   // skok podél trati = přejetí na sousední rameno (typicky přes 180°) nebo přeskakování zkratek
-  if(moved>Math.max(9,Math.abs(S.v)*dt*3+3)&&Math.abs(S.d)<=HALF+3){respawn('Zkratka! Vrať se na trať');return true}
+  if(moved>Math.max(9,Math.abs(S.v)*dt*3+3)&&Math.abs(S.d)<=RIBBON){respawn('Zkratka! Vrať se na trať');return true}
   // fyzická zelená kontrola: stačí se jí dotknout, zmizí a započítá se – ale jen popořadě
   const gLo=Math.min(prevS,cur)-2.5,gHi=Math.max(prevS,cur)+2.5;
   for(let k=0;k<VCPS.length;k++){
     const v=VCPS[k];
-    if(!v.on1||v.s<gLo||v.s>gHi||Math.abs(S.d)>HALF+3)continue;
+    if(!v.on1||v.s<gLo||v.s>gHi||Math.abs(S.d)>RIBBON)continue;
     if(k!==VCHIT){        // přeskočil jsi předchozí kontrolu → tahle se nepočítá a zůstane stát
       showToast('Neprojel jsi kontrolu '+(VCHIT+1)+'/'+VCPS.length+'! Tuhle nejde sebrat','bad',1800);break}
     v.on1=false;if(v.g1&&v.g1.parent)scene.remove(v.g1);VCLAST=v.s;VCHIT++;cpToast('Kontrola '+VCHIT+'/'+VCPS.length);break}
@@ -948,7 +948,7 @@ function checkRules(dt){        // vrací true, když hráče vrátily na trať
     cpNext++;cpLast=g.s;
     if(g.turn)cpTurns++;     // neviditelné brány se hlásí jen vrácením na trať, žádné oznámení
   }
-  if(cpNext<CPS.length&&cur>CPS[cpNext].s+GATE_GRACE&&Math.abs(S.d)<=HALF+3){    // minul jsi kontrolu mimo silnici (jen když jsi na/nedaleko trati)
+  if(cpNext<CPS.length&&cur>CPS[cpNext].s+GATE_GRACE&&Math.abs(S.d)<=RIBBON){    // minul jsi kontrolu mimo silnici (jen když jsi na/nedaleko trati)
     respawn(VCPS.length?'Neprojel jsi kontrolu '+Math.min(VCHIT+1,VCPS.length)+'/'+VCPS.length+'! Vracíme tě zpět'
       :'Zkratka! Vrať se na trať');return true}
   // špatný směr
@@ -958,7 +958,7 @@ function checkRules(dt){        // vrací true, když hráče vrátily na trať
   if(R.wrongT>1.2)showToast('Špatný směr!','warn',450);
   // mimo trať
   const absD=Math.abs(S.d);
-  const off=absD>HALF+.8;
+  const off=absD>RIBBON;
   const returning=off&&absD<R.lastD-0.1;
   if(off){
     if(returning)R.offT=0;                 // vracím se zpět (i po trávě) → nereturnovat
@@ -968,7 +968,7 @@ function checkRules(dt){        // vrací true, když hráče vrátily na trať
   R.lastD=absD;
   // respawn až za polovinou volného místa mezi silnicemi (nebo po delším vzdalování), ne když sotva vyjedu
   if(off&&!returning&&(absD>HALF*8||R.offT>12)){respawn('Vracíme tě na trať');return true}
-  if(off&&!returning&&(absD>HALF+2||R.offT>1))showToast('Vrať se na trať!','warn',450);
+  if(off&&!returning&&(absD>RIBBON||R.offT>1))showToast('Vrať se na trať!','warn',450);
   return false;
 }
 function step(dt){
