@@ -71,17 +71,9 @@ tr.me{background:rgba(255,90,54,.4);font-weight:700}
   <div class="chip"><small>km/h</small><span id="s">0</span></div>
   <div class="chip"><small>Do cíle</small><span id="d">3000</span> m</div>
 </div>
-<div id="hud2">
-  <div class="chip"><small>Hráč 2</small><span id="p2">2</span>/<span id="np2">2</span></div>
-  <div class="chip"><small>Čas</small><span id="t2">0:00.0</span></div>
-  <div class="chip"><small>km/h</small><span id="s2">0</span></div>
-  <div class="chip"><small>Do cíle</small><span id="d2">3000</span> m</div>
-</div>
 <div id="fs" title="Celá obrazovka">⛶</div>
 <div id="toast"></div>
 <div id="cptoast"></div>
-<div id="cptoast2"></div>
-<div id="splitline"></div>
 <div id="cd"></div>
 <div id="ctl">
   <div id="steer"><div class="btn" id="bl"><span>◀</span></div><div class="btn" id="br"><span>▶</span></div></div>
@@ -95,7 +87,6 @@ tr.me{background:rgba(255,90,54,.4);font-weight:700}
 <div id="nickrow"><input id="nick" type="text" maxlength="14" placeholder="Tvoje jméno" autocomplete="off"></div>
 <div id="netrow" style="display:none"><div id="netin"><input id="code" type="text" maxlength="5" placeholder="Kód místnosti" autocomplete="off"><button id="mk" class="sb">Vytvořit</button><button id="jn" class="sb">Připojit</button></div><div id="netmsg"></div></div>
 <div id="plist"></div><label id="botsrow"><input type="checkbox" id="bots" checked> Roboti</label>
-<label id="p2row"><input type="checkbox" id="p2b"> 2 hráči na jednom počítači (WASD + levý Shift / šipky + pravý Shift)</label>
 <div id="tbl"></div><button id="go">Start</button></div></div>
 <div id="rot">📱↻<br>Otoč telefon na šířku</div>
 <script>
@@ -127,10 +118,7 @@ const HORIZON=0xcfe4f4;
 scene.background=new THREE.Color(HORIZON);
 scene.fog=new THREE.Fog(HORIZON,100,330);
 const cam=new THREE.PerspectiveCamera(62,innerWidth/innerHeight,.5,800);cam.layers.enable(0);cam.layers.enable(1);
-const cam2=new THREE.PerspectiveCamera(62,innerWidth/innerHeight,.5,800);   // druhá kamera pro dva hráče na jednom počítači
-cam2.layers.enable(0);cam2.layers.enable(2);
-function camsAspect(){const a=(innerWidth/(split()?2:1))/innerHeight;cam.aspect=cam2.aspect=a;cam.updateProjectionMatrix();cam2.updateProjectionMatrix()}
-addEventListener('resize',()=>{renderer.setSize(innerWidth,innerHeight);camsAspect()});
+addEventListener('resize',()=>{renderer.setSize(innerWidth,innerHeight);cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix()});
 scene.add(new THREE.HemisphereLight(0xdfefff,0x4a7a3a,.75));
 const sun=new THREE.DirectionalLight(0xfff1d6,.95);
 sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);sun.shadow.bias=-.0006;
@@ -337,12 +325,10 @@ function vis(x,z,R,bub){const rx=x-cam.position.x,rz=z-cam.position.z,d=Math.hyp
   return Math.acos(al)<V.hf+Math.atan(R/d)+.16}
 function updateRoad(cx,cz){
   const F=MAP.fence;vi=0;fv=0;
-  const sp=split(),sx=sp?S2.x:null,sz=sp?S2.z:null;   // při hře dvou se silnice staví kolem obou kamer
   for(let k=0;k<TN-1&&vi<NV-48;k++){   // 2 m díly: stuha kopíruje stejnou výšku jako fyzika
     const mx=(TX[k]+TX[k+1])*.5,mz=(TZ[k]+TZ[k+1])*.5,dx=mx-cx,dz=mz-cz;
     const d1=dx*dx+dz*dz;
-    if(sx!==null){const dx2=mx-sx,dz2=mz-sz;if(d1>345*345&&dx2*dx2+dz2*dz2>345*345)continue}
-    else if(d1>345*345||!vis(mx,mz,12,16))continue;
+    if(d1>345*345||!vis(mx,mz,12,16))continue;
     const a=SA,b=SB,kk=k>>1,asp=kk%2?cA:cB;
     a.x=TX[k];a.z=TZ[k];a.px=-TFZ[k];a.pz=TFX[k];a.e=TE[k];
     b.x=TX[k+1];b.z=TZ[k+1];b.px=-TFZ[k+1];b.pz=TFX[k+1];b.e=TE[k+1];
@@ -381,13 +367,9 @@ function scatter(){
   TREES.forEach((t,i)=>{const key=Math.floor(t.x/24)*4096+Math.floor(t.z/24);let a=SGRID.get(key);if(!a)SGRID.set(key,a=[]);a.push(i)});
   ROCKS.forEach((t,i)=>{const key=Math.floor(t.x/24)*4096+Math.floor(t.z/24)+1e9;let a=SGRID.get(key);if(!a)SGRID.set(key,a=[]);a.push(i)});
 }
-function updateTrees(cx,cz,cx2,cz2){   // stromy/kameny se kreslí pro každou kameru zvlášť: sjednocení viditelných (když je jeden hráč daleko, druhý je stále vidí)
-  let n=0;const has2=cx2!==undefined&&cz2!==undefined;
-  const far=(x,z)=>{
-    const dx=x-cx,dz=z-cz;if(dx*dx+dz*dz<=345*345)return false;
-    if(has2){const dx2=x-cx2,dz2=z-cz2;if(dx2*dx2+dz2*dz2<=345*345)return false}
-    return true;
-  };
+function updateTrees(cx,cz){
+  let n=0;
+  const far=(x,z)=>{const dx=x-cx,dz=z-cz;return dx*dx+dz*dz>345*345};
   for(let i=0;i<TREES.length&&n<TCAP;i++){const t=TREES[i];if(far(t.x,t.z))continue;
     dm.position.set(t.x,0,t.z);dm.rotation.set(0,t.r,0);dm.scale.setScalar(t.k);
     for(const [mesh,y] of parts){dm.position.y=t.y+y*t.k;dm.updateMatrix();mesh.setMatrixAt(n,dm.matrix)}n++}
@@ -453,9 +435,9 @@ function genObjects(){
   halo=add(new THREE.InstancedMesh(new THREE.SphereGeometry(1.5,10,8),new THREE.MeshBasicMaterial({color:0x38e8ff,transparent:true,opacity:.22,depthWrite:false}),cnt));
   orbs.frustumCulled=halo.frustumCulled=false;
 }
-function updatePicks(fx,fz,t,fx2,fz2){
+function updatePicks(fx,fz,t){
   if(!orbs)return;
-  PICKS.forEach((p,i)=>{const k=p.on&&(Math.hypot(p.x-fx,p.z-fz)<340||(fx2!==undefined&&Math.hypot(p.x-fx2,p.z-fz2)<340))?1:0;
+  PICKS.forEach((p,i)=>{const k=p.on&&(Math.hypot(p.x-fx,p.z-fz)<340)?1:0;
     dm.position.set(p.x,p.y+1.4+Math.sin(t*3+i)*.25,p.z);dm.rotation.set(0,t*2+i,0);dm.scale.setScalar(k);dm.updateMatrix();orbs.setMatrixAt(i,dm.matrix);
     dm.rotation.set(0,0,0);dm.scale.setScalar(k*(1+.12*Math.sin(t*5+i)));dm.updateMatrix();halo.setMatrixAt(i,dm.matrix)});
   orbs.instanceMatrix.needsUpdate=halo.instanceMatrix.needsUpdate=true;
@@ -500,10 +482,7 @@ function buildCar(colr){
 const HC=[0xe8402a,0xff8c1a,0xe83e9a,0x26c6da,0xf5f5f5,0xa1d62b,0x8b5a2b,0x20242c];
 const BOTC=[0x2f6fe0,0xf2c230,0x2fb36a,0x9a4fd0],BOTN=['Modrý robot','Žlutý robot','Zelený robot','Fialový robot'],BOTB=[50,46,53,48];
 const base0=()=>({s:0,d:0,x:0,z:0,v:0,vx:0,vz:0,w:0,y:0,vy:0,air:false,gp:0,vgp:0,reset:true,boost:0,mud:false,fin:null,pitch:0,rollA:0,off:0,c0:0,h:0,on:false,seen:false,boostM:0,hit:0,sv:0});
-const S=Object.assign(buildCar(HC[0]),base0(),{name:'Ty',color:HC[0],on:true});S.g.layers.set(1);
-const S2=Object.assign(buildCar(HC[1]),base0(),{name:'Hráč 2',color:HC[1],on:true});   // druhý hráč na stejném počítači
-S2.g.layers.set(2);
-S2.g.visible=false;
+const S=Object.assign(buildCar(HC[0]),base0(),{name:'Ty',color:HC[0],on:true});S.g.layers.set(0);
 const bots=BOTC.map((c,i)=>Object.assign(buildCar(c),base0(),{name:BOTN[i],color:c,base:BOTB[i],ph:Math.random()*6,isBot:true,bt:6+Math.random()*8}));
 const remotes=new Map();
 function getRemote(p){let c=remotes.get(p.peer);if(!c){c=Object.assign(buildCar(HC[0]),base0(),{name:'Hráč',color:HC[0]});c.g.visible=false;remotes.set(p.peer,c)}return c}
@@ -518,12 +497,10 @@ dust.frustumCulled=false;scene.add(dust);let dI=0;
 function puff(x,y,z,vx,vz){const i=dI++%DN,v=dv[i];dpos[i*3]=x;dpos[i*3+1]=y+.4;dpos[i*3+2]=z;v.x=vx+(Math.random()-.5)*2;v.y=1+Math.random()*1.5;v.z=vz+(Math.random()-.5)*2;v.l=.9}
 
 // stav hry a ovládání
-const G={state:'ready',t:0,go:0,sv:0,fov:62,lastTbl:0,cdT:0,bots:true,host:true,seenGo:null,racing:false,ci:-1,t0:Date.now(),ovMode:'',started:false,shake:0,p2:false};
+const G={state:'ready',t:0,go:0,sv:0,fov:62,lastTbl:0,cdT:0,bots:true,host:true,seenGo:null,racing:false,ci:-1,t0:Date.now(),ovMode:'',started:false,shake:0};
 G.off=0;
 try{G.bots=localStorage.getItem('rally_bots')!=='0'}catch(e){}
-try{G.p2=localStorage.getItem('rally_p2')==='1'}catch(e){}
 const syncNow=()=>Date.now()+(G.off||0);
-const split=()=>!!G.p2&&(G.state==='count'||G.state==='run'||G.state==='done');   // rozdělená obrazovka pro dva hráče
 // celá obrazovka (na šířku)
 const FSE=document.documentElement||{},fsEl=$('fs');
 const fsReq=FSE.requestFullscreen||FSE.webkitRequestFullscreen,fsOn=()=>document.fullscreenElement||document.webkitFullscreenElement;
@@ -538,23 +515,18 @@ document.addEventListener('fullscreenchange',()=>{fsEl.textContent=fsOn()?'🗗'
 const getNick=()=>String($('nick').value||'').replace(/[^\p{L}\p{N} ._-]/gu,'').trim().slice(0,14);
 try{$('nick').value=localStorage.getItem('rally_nick')||''}catch(e){}
 $('nick').oninput=()=>{try{localStorage.setItem('rally_nick',getNick())}catch(e){}};
-const keys={l:0,r:0,g:0,b:0,o:0},keys2={l:0,r:0,g:0,b:0,o:0};   // keys = hráč 1, keys2 = hráč 2
+const keys={l:0,r:0,g:0,b:0,o:0};
 const bind=(el,k)=>{const on=e=>{e.preventDefault();keys[k]=1;el.classList.add('on')},off=e=>{e.preventDefault();keys[k]=0;el.classList.remove('on')};
   el.addEventListener('pointerdown',on);['pointerup','pointercancel','pointerleave'].forEach(n=>el.addEventListener(n,off))};
 bind($('bl'),'l');bind($('br'),'r');bind($('gas'),'g');bind($('brake'),'b');bind($('boost'),'o');
-// hráč 1: WASD + levý Shift, hráč 2: šipky + pravý Shift (samotná hra bere obojí)
-const KM1={KeyA:'l',KeyD:'r',KeyW:'g',KeyS:'b',ShiftLeft:'o'};
-const KM2={ArrowLeft:'l',ArrowRight:'r',ArrowUp:'g',ArrowDown:'b',ShiftRight:'o'};
-const pad=()=>G.p2?keys2:keys;
+const KM1={KeyA:'l',KeyD:'r',KeyW:'g',KeyS:'b',ShiftLeft:'o',ArrowLeft:'l',ArrowRight:'r',ArrowUp:'g',ArrowDown:'b',ShiftRight:'o'};
 addEventListener('keydown',e=>{
-  let k=KM1[e.code];if(k){keys[k]=1;e.preventDefault()}
-  k=KM2[e.code];if(k){pad()[k]=1;e.preventDefault()}
-  if(e.code==='Space'){pad().o=1;e.preventDefault()}
+  const k=KM1[e.code];if(k){keys[k]=1;e.preventDefault()}
+  if(e.code==='Space'){keys.o=1;e.preventDefault()}
 });
 addEventListener('keyup',e=>{
-  let k=KM1[e.code];if(k)keys[k]=0;
-  k=KM2[e.code];if(k)pad()[k]=0;
-  if(e.code==='Space')pad().o=0;
+  const k=KM1[e.code];if(k)keys[k]=0;
+  if(e.code==='Space')keys.o=0;
 });
 
 // ===== multiplayer (room capability; bez něj hra funguje sama) =====
@@ -684,7 +656,7 @@ function followBots(hp,dt){
 }
 
 // ===== závod =====
-const active=()=>{const a=[S];if(G.p2)a.push(S2);remotes.forEach(c=>{if(c.on)a.push(c)});if(G.bots)a.push(...bots);return a};
+const active=()=>{const a=[S];remotes.forEach(c=>{if(c.on)a.push(c)});if(G.bots)a.push(...bots);return a};
 const score=c=>c.fin!==null?1e6-c.fin:c.s;
 const rank=c=>1+active().filter(o=>o!==c&&score(o)>score(c)).length;
 function setSlot(c,i){const row=Math.floor(i/3),lane=[-4.5,0,4.5][i%3],s=START_S-8-row*8,q=ptAt(s,P2);
@@ -694,31 +666,24 @@ function botPose(b){const q=ptAt(b.s,P2);b.x=q.x-q.fz*b.off;b.z=q.z+q.fx*b.off;b
 function layout(){
   let slot=0;
   bots.forEach(b=>{if(G.bots)setSlot(b,slot++)});
-  if(G.p2){setSlot(S,slot++);setSlot(S2,slot++)}
-  else if(hasMe())humansSorted().forEach(p=>setSlot(p.sameTab?S:getRemote(p),slot++));else setSlot(S,slot++);
-  S.boostM=15;S2.boostM=15;PICKS.forEach(p=>p.on=true);cpNext=0;cpLast=START_S;cpTurns=0;trackState(S);cpPrev=S.s;cpPrevD=S.d;R.wrongT=R.offT=0;R.lastD=0;R.last='';$('toast').style.opacity=0;
-  VCPS.forEach(v=>{v.on1=true;v.on2=true;if(!v.g1.parent)scene.add(v.g1);if(!v.g2.parent)scene.add(v.g2);if(v.g2)v.g2.visible=!!G.p2});VCHIT=0;VCLAST=START_S;finWarn=0;clearTimeout(VCP_T);$('cptoast').style.opacity=0;
-  VCHIT2=0;VCLAST2=START_S;cp2Prev=START_S;cp2PrevD=0;cp2Next=0;cp2Last=START_S;R2.offT=0;R2.lastD=0;finWarn2=0;$('cptoast2').style.opacity=0;
-  S2.g.visible=!!G.p2;trackState(S2);cp2Prev=S2.s;cp2PrevD=S2.d;
+  if(hasMe())humansSorted().forEach(p=>setSlot(p.sameTab?S:getRemote(p),slot++));else setSlot(S,slot++);
+  S.boostM=15;PICKS.forEach(p=>p.on=true);cpNext=0;cpLast=START_S;cpTurns=0;trackState(S);cpPrev=S.s;cpPrevD=S.d;R.wrongT=R.offT=0;R.lastD=0;R.last='';$('toast').style.opacity=0;
+  VCPS.forEach(v=>{v.on1=true;if(!v.g1.parent)scene.add(v.g1)});VCHIT=0;VCLAST=START_S;finWarn=0;clearTimeout(VCP_T);$('cptoast').style.opacity=0;
   cam.position.set(S.x-Math.sin(S.h)*11,S.y+5.5,S.z+Math.cos(S.h)*11);
-  cam2.position.set(S2.x-Math.sin(S2.h)*11,S2.y+5.5,S2.z+Math.cos(S2.h)*11);
 }
 function beginRace(go){
   G.seenGo=go;G.go=go;G.racing=true;G.started=true;layout();G.t=0;G.sv=0;S.sv=0;G.state='count';
-  camsAspect();document.body.classList.toggle('two',split());
   cdShow('');setOverlay('off');
 }
 function startRace(){
-  G.p2=!!$('p2b').checked;try{localStorage.setItem('rally_p2',G.p2?'1':'0')}catch(e){}
-  const wantBots=$('bots').checked&&!G.p2;
+  const wantBots=$('bots').checked;
   G.bots=wantBots;try{localStorage.setItem('rally_bots',wantBots?'1':'0')}catch(e){}
-  if(hasMe()&&!G.p2){if(!G.host)return;G.go=syncNow()+4000;netTick()}
+  if(hasMe()){if(!G.host)return;G.go=syncNow()+4000;netTick()}
   else beginRace(syncNow()+3000);
 }
 $('go').onclick=startRace;
 $('mapsel').onchange=()=>{if(G.host)setMap(+$('mapsel').value)};
 $('bots').onchange=()=>{if(!G.host)return;setBots($('bots').checked);try{localStorage.setItem('rally_bots',G.bots?'1':'0')}catch(e){}};
-$('p2b').onchange=()=>{G.p2=!!$('p2b').checked;try{localStorage.setItem('rally_p2',G.p2?'1':'0')}catch(e){};VCPS.forEach(v=>{if(v.g2)v.g2.visible=!!G.p2});if(!G.p2)S2.g.visible=false;else if(G.state==='ready')layout();camsAspect();refreshOverlay()};
 const LOBBY_MSG='Vlevo zatáčíš, vpravo je brzda/zpátečka, plyn a nad ním BOOST. Modré orby jsou vzácné a plní boost jen trochu; držíš-li BOOST, jedeš jako na plyn, dokud boost nedojde. Hnědé louže zpomalují, na mapách s ploty se dá drhnout o bariéry. S kamarády: pošli jim odkaz na tuto stránku, závod spouští hostitel (★). Dva na jednom počítači: levý hráč WASD + levý Shift, pravý hráč šipky + pravý Shift.';
 function setOverlay(mode){
   G.ovMode=mode==='off'?'':mode;
@@ -740,7 +705,7 @@ function refreshOverlay(){
   if(!G.ovMode)return;
   if(G.ovMode==='results')renderTable();
   $('nickrow').style.display=G.ovMode==='spec'?'none':'flex';
-  $('netrow').style.display=(!HAS_CLAUDE&&G.ovMode!=='spec'&&!$('p2b').checked)?'block':'none';
+  $('netrow').style.display=(!HAS_CLAUDE&&G.ovMode!=='spec')?'block':'none';
   $('netin').style.display=room?'none':'flex';
   if(room&&G.code)$('netmsg').textContent='Místnost: '+G.code+(G.host?' – řekni kód kamarádům':'');
   const pl=$('plist');
@@ -748,8 +713,7 @@ function refreshOverlay(){
     return `<div><span class="dot" style="background:${hex(HC[(ci<0?0:ci)%HC.length])}"></span>${esc(p.sameTab?'Ty':nameOf(p))}${i===0?' ★':''}</div>`}).join('');
   else pl.innerHTML='';
   $('maprow').style.display=G.ovMode==='spec'?'none':'block';$('mapsel').value=String(G.map);$('mapsel').disabled=!G.host;
-  $('bots').checked=G.bots;$('bots').disabled=!G.host||!!G.p2;
-  $('p2b').checked=!!G.p2;$('p2b').disabled=!G.host;
+  $('bots').checked=G.bots;$('bots').disabled=!G.host;
   $('go').disabled=!G.host;
   $('go').textContent=G.host?(G.started?'Znovu':'Start'):'Čeká na hostitele…';
 }
@@ -783,14 +747,6 @@ function carHit(o){
     const px=-r.nx*1.2,pz=-r.nz*1.2;S.w=clamp(S.w-(pz*r.nx*j-px*r.nz*j)*.19,-2.5,2.5);
     S.hit=Math.max(S.hit,Math.min(1,-rvn/20));G.shake=Math.max(G.shake,S.hit*.6);
   }
-}
-function localPair(a,b){   // srážka dvou aut na jednom počítači: obě stejně těžká, obě se odrazí
-  if(a.fin!==null||b.fin!==null||Math.abs(a.y-b.y)>1.2)return;
-  const r=satCars(a,b);if(!r)return;
-  a.x+=r.nx*r.d*.5;a.z+=r.nz*r.d*.5;b.x-=r.nx*r.d*.5;b.z-=r.nz*r.d*.5;
-  const rv=(a.vx-b.vx)*r.nx+(a.vz-b.vz)*r.nz;
-  if(rv<0){const j=-1.3*rv/2;a.vx+=r.nx*j;a.vz+=r.nz*j;b.vx-=r.nx*j;b.vz-=r.nz*j;
-    const imp=Math.min(1,-rv/20);a.hit=Math.max(a.hit,imp);b.hit=Math.max(b.hit,imp);G.shake=Math.max(G.shake,imp*.5)}
 }
 function circleHit(c,cx,cz,r,hgt,damp,rel){
   if(rel>hgt)return;
@@ -913,7 +869,6 @@ function settle(c,dt){      // výška nad terénem/rampou, skoky z hřebenů a 
 // ===== neviditelné kontroly: checkpointy, špatný směr, jízda mimo trať =====
 let CPS=[],cpNext=0,cpLast=START_S,cpPrev=START_S,cpPrevD=0,cpTurns=0,CPTOT=0;
 let VCPS=[],VCHIT=0,VCP_T=0,VCLAST=START_S,finWarn=0;   // VCLAST = poslední projetá zelená kontrola (bod návratu)   // fyzické (zelené) kontroly, které hráč vidí a dotykem je zruší
-let cp2Prev=START_S,cp2PrevD=0,cp2Next=0,cp2Last=START_S,VCHIT2=0,VCLAST2=START_S,VCP_T2=0,finWarn2=0;const R2={offT:0,lastD:0};   // stejné kontroly pro druhého hráče
 const R={wrongT:0,offT:0,last:'',tt:0,lastD:0};
 const GATE_W=RIBBON,GATE_GRACE=25,GATE_GAP=50,TURN_K=1/90;   // brána = celá šířka silnice i s krajnicí, grace za branou, max. mezera, poloměr zatáčky
 function buildCheckpoints(){     // brána přes celou šířku silnice: na začátku, uprostřed a na konci každé zatáčky + po GATE_GAP metrech
@@ -938,7 +893,7 @@ function buildCheckpoints(){     // brána přes celou šířku silnice: na zač
   CPTOT=CPS.filter(g=>g.turn).length;
   // fyzické kontroly: na rally je vidět zelená brána v každé zatáčce
   VCPS=[];VCHIT=0;VCLAST=START_S;
-  if(MAP.name.indexOf('Rally')===0)CPS.filter(g=>g.turn).forEach(g=>VCPS.push({s:g.s,g1:cpGate(g.s,1),g2:cpGate(g.s,2),on1:true,on2:true}));
+  if(MAP.name.indexOf('Rally')===0)CPS.filter(g=>g.turn).forEach(g=>VCPS.push({s:g.s,g1:cpGate(g.s,1),on1:true}));
 }
 function cpGate(s,layer){   // zelená brána stejného tvaru jako START/CÍL, ale celá zelená; layer 1/2 = jen pro hráče 1/2
   const g=new THREE.Group(),w=HALF+1.8,q=ptAt(s,P2),pm=M(0x22c55e);
@@ -951,10 +906,6 @@ function cpGate(s,layer){   // zelená brána stejného tvaru jako START/CÍL, a
 function cpToast(t){       // malé oznámení jen pro viditelné kontroly, v pruhu úplně nahoře
   const el=$('cptoast');el.textContent=t;el.style.opacity=1;clearTimeout(VCP_T);
   VCP_T=setTimeout(()=>{el.style.opacity=0},1400);
-}
-function cpToast2(t){       // stejné oznámení pro druhého hráče (vpravo nahoře)
-  const el=$('cptoast2');if(!el)return;el.textContent=t;el.style.opacity=1;clearTimeout(VCP_T2);
-  VCP_T2=setTimeout(()=>{el.style.opacity=0},1400);
 }
 function showToast(t,cls,ms){const el=$('toast');if(R.last!==t||el.className!==cls){el.textContent=t;el.className=cls;R.last=t}
   el.style.opacity=1;clearTimeout(R.tt);R.tt=setTimeout(()=>{el.style.opacity=0;R.last=''},ms||1800)}
@@ -1020,49 +971,6 @@ function checkRules(dt){        // vrací true, když hráče vrátily na trať
   if(off&&!returning&&(absD>HALF+2||R.offT>1))showToast('Vrať se na trať!','warn',450);
   return false;
 }
-function respawn2(msg){     // návrat druhého hráče: k poslední zelené kontrole, jinak k poslední projeté bráně
-  let base=VCLAST2;
-  if(!VCPS.length){base=START_S;for(const g of CPS){if(g.s<S2.s-12)base=g.s;else break}}
-  const s=base+(base===START_S?4:2),q=ptAt(s,P2);
-  Object.assign(S2,{s,d:0,x:q.x,z:q.z,h:Math.atan2(q.fx,-q.fz),vx:0,vz:0,v:0,w:0,vy:0,air:false,reset:true,boost:0,mud:false,pitch:0,rollA:0,sv:0});
-  cp2Prev=S2.s;cp2PrevD=0;R2.offT=0;R2.lastD=0;
-  if(base!==cp2Last){cp2Last=START_S;let k=0;while(k<CPS.length&&CPS[k].s<S2.s-1){cp2Last=CPS[k].s;k++}cp2Next=k}
-  showToast('Hráč 2: '+msg,'bad',2400);
-}
-function checkRules2(dt){   // pravidla pro druhého hráče: zkratky, brány, mimo trať a zelené kontroly popořadě
-  if(G.state!=='run'||S2.fin!==null||!G.p2)return false;
-  const cur=S2.s,prevS=cp2Prev,prevD=cp2PrevD,moved=cur-prevS;cp2Prev=cur;cp2PrevD=S2.d;
-  if(moved>Math.max(9,Math.abs(S2.v)*dt*3+3)&&Math.abs(S2.d)<=HALF+3){respawn2('Zkratka! Vrať se na trať');return true}
-  const gLo=Math.min(prevS,cur)-2.5,gHi=Math.max(prevS,cur)+2.5;
-  for(let k=0;k<VCPS.length;k++){
-    const v=VCPS[k];
-    if(!v.on2||v.s<gLo||v.s>gHi||Math.abs(S2.d)>HALF+3)continue;
-    if(k!==VCHIT2){cpToast2('Kontrola '+(VCHIT2+1)+'/'+VCPS.length+' nejde sebrat');break}
-    v.on2=false;if(v.g2&&v.g2.parent)scene.remove(v.g2);VCLAST2=v.s;VCHIT2++;cpToast2('Hráč 2: '+VCHIT2+'/'+VCPS.length);break}
-  // brány: stejná kontrola jako u hráče 1, aby nešlo zkracovat mimo trať
-  const span=Math.max(cur-prevS,0);
-  while(cp2Next<CPS.length){
-    const g=CPS[cp2Next];
-    if(g.s>cur)break;
-    const t=span>0?(g.s-prevS)/span:1,gd=prevD+(S2.d-prevD)*t;
-    const lat=g.s>prevS?gd:S2.d;
-    if(Math.abs(lat)>GATE_W)break;
-    cp2Next++;cp2Last=g.s;
-  }
-  if(cp2Next<CPS.length&&cur>CPS[cp2Next].s+GATE_GRACE&&Math.abs(S2.d)<=HALF+3){respawn2('Zkratka! Vrať se na trať');return true}
-  const absD2=Math.abs(S2.d);
-  const off2=absD2>HALF+.8;
-  const returning2=off2&&absD2<R2.lastD-0.1;
-  if(off2){
-    if(returning2)R2.offT=0;
-    else if(absD2>R2.lastD+0.1)R2.offT+=dt;
-    else R2.offT+=dt*0.3;
-  } else R2.offT=0;
-  R2.lastD=absD2;
-  if(off2&&!returning2&&(absD2>HALF*8||R2.offT>12)){respawn2('Vracíme tě na trať');return true}
-  if(off2&&!returning2&&(absD2>HALF+2||R2.offT>1))showToast('Hráč 2: vrať se na trať!','warn',450);
-  return false;
-}
 function step(dt){
   if(G.state==='count'){
     const rem=(G.go-syncNow())/1000;
@@ -1075,37 +983,27 @@ function step(dt){
   S.sv+=((keys.r-keys.l)-S.sv)*Math.min(1,dt*9);G.sv=S.sv;
   trackState(S);
   stepPlayer(S,keys,dt);
-  if(G.p2){S2.sv+=((keys2.r-keys2.l)-S2.sv)*Math.min(1,dt*9);stepPlayer(S2,keys2,dt)}
   const hum=active().filter(c=>!c.isBot),hzz=hum.reduce((a,c)=>a+c.s,0)/hum.length;
   if(G.host&&G.bots){bots.forEach(b=>stepBot(b,dt,hzz))}
   bots.forEach(botPose);
   if(G.host&&G.bots)botCollisions();
-  if(S.fin===null){active().forEach(o=>{if(o!==S&&o!==S2&&o.fin===null)carHit(o)});statics(S)}
-  if(G.p2)localPair(S,S2);
+  if(S.fin===null){active().forEach(o=>{if(o!==S&&o.fin===null)carHit(o)});statics(S)}
   fenceHit(S);
-  if(G.p2)fenceHit(S2);
   trackState(S);
-  if(G.p2){trackState(S2);statics(S2)}
-  const sim=G.p2?[S,S2]:(G.bots?[S,...bots]:[S]);
-  for(const c of sim){if(c===S||c===S2||G.host)c.mud=inMud(c);settle(c,dt)}
-  for(const c of (G.p2?[S,S2]:[S]))if(c.fin===null)for(const p of PICKS)if(p.on&&Math.abs(p.z-c.z)<4&&Math.hypot(p.x-c.x,p.z-c.z)<2.6&&Math.abs(c.y+.9-p.y-1.4)<2.4){p.on=false;c.boostM=Math.min(100,c.boostM+ORB_FILL)}
-  const back=checkRules(dt),back2=G.p2?checkRules2(dt):false;
+  const sim=G.bots?[S,...bots]:[S];
+  for(const c of sim){if(c===S||G.host)c.mud=inMud(c);settle(c,dt)}
+  for(const c of [S])if(c.fin===null)for(const p of PICKS)if(p.on&&Math.abs(p.z-c.z)<4&&Math.hypot(p.x-c.x,p.z-c.z)<2.6&&Math.abs(c.y+.9-p.y-1.4)<2.4){p.on=false;c.boostM=Math.min(100,c.boostM+ORB_FILL)}
+  const back=checkRules(dt);
   // cíl platí jen s projetými kontrolami: všechny neviditelné brány i všechny zelené
   const missed=VCPS.length>0&&VCHIT<VCPS.length;
-  const missed2=!!(G.p2&&VCPS.length>0&&VCHIT2<VCPS.length);
-  const missedGates2=!!(G.p2&&cp2Next<CPS.length);
   if(S.s<L-6)finWarn=0;
-  if(G.p2&&S2.s<L-6)finWarn2=0;
   if(S.s>=L&&S.fin===null&&!back&&(cpNext<CPS.length||missed)){
     if(!finWarn){finWarn=1;showToast(missed?'Cíl neplatí! Chybí kontrola '+(VCHIT+1)+'/'+VCPS.length
       :'Cíl neplatí! Chybí kontrola '+Math.min(cpNext+1,CPS.length)+'/'+CPS.length,'bad',3200)}
   }
-  if(G.p2&&S2.s>=L&&S2.fin===null&&!back2&&(missed2||missedGates2)){
-    if(!finWarn2){finWarn2=1;showToast('Hráč 2: cíl neplatí! Chybí kontrola '+(missed2?(VCHIT2+1)+'/'+VCPS.length:(cp2Next+1)+'/'+CPS.length),'bad',3200)}
-  }
-  const finList=G.p2?sim:(G.host?sim:[S]);
-  for(const c of finList){if(c===S&&(back||cpNext<CPS.length||missed))continue;if(c===S2&&(back2||missed2||missedGates2))continue;if(c.fin===null&&c.s>=L)c.fin=G.t-(c.s-L)/Math.max(Math.abs(c.v),5)}
-  if(G.state==='run'&&S.fin!==null&&(!G.p2||S2.fin!==null)){G.state='done';setTimeout(showResults,1500)}
+  const finList=G.host?sim:[S];
+  for(const c of finList){if(c===S&&(back||cpNext<CPS.length||missed))continue;if(c.fin===null&&c.s>=L)c.fin=G.t-(c.s-L)/Math.max(Math.abs(c.v),5)}
+  if(G.state==='run'&&S.fin!==null){G.state='done';setTimeout(showResults,1500)}
 }
 
 // ===== vykreslení =====
@@ -1132,7 +1030,7 @@ function chaseCam(cm,c,dt){    // kamera druhého hráče ve rozdělené obrazov
 }
 function updateWorld(dt){
   const F=focus();
-  pose(S,dt,'p');if(G.p2){pose(S2,dt,'p');S2.g.visible=G.state!=='spec'}remotes.forEach(c=>{if(c.on)pose(c,dt,'r')});
+  pose(S,dt,'p');remotes.forEach(c=>{if(c.on)pose(c,dt,'r')});
   if(G.bots)bots.forEach(c=>{botPose(c);pose(c,dt,'b')});
   const pF=proj(F.x,F.z),fx=Math.sin(F.h),fz=-Math.cos(F.h),offR=Math.abs(pF.d)>HALF+.8;
   if(G.state==='run'||G.state==='done'){
@@ -1154,13 +1052,11 @@ function updateWorld(dt){
   cam.fov=G.fov;cam.updateProjectionMatrix();
   {const dx=F.x+fx*8-cam.position.x,dz=F.z+fz*8-cam.position.z,l=Math.hypot(dx,dz)||1;
    V.x=dx/l;V.z=dz/l;V.hf=Math.atan(Math.tan(cam.fov*Math.PI/360)*cam.aspect)}
-  const sp2=split();if(sp2)chaseCam(cam2,S2,dt);
-  updateRoad(cam.position.x,cam.position.z);updateTrees(cam.position.x,cam.position.z,sp2?cam2.position.x:undefined,sp2?cam2.position.z:undefined);updatePicks(F.x,F.z,t0,sp2?S2.x:undefined,sp2?S2.z:undefined);
+  updateRoad(cam.position.x,cam.position.z);updateTrees(cam.position.x,cam.position.z);updatePicks(F.x,F.z,t0);
   bots.forEach(c=>{c.g.visible=G.bots&&vis(c.x,c.z,4,16)});
   remotes.forEach(c=>{c.g.visible=c.on&&vis(c.x,c.z,4,16)});
   S.g.visible=G.state!=='spec';
   sun.position.set(F.x+fx*38+30,F.y+60,F.z+fz*38+20);sun.target.position.set(F.x+fx*38,F.y,F.z+fz*38);   // stíny směrem dopředu
-  const local2=!!G.p2;far.visible=!local2;clouds.visible=!local2;sun.castShadow=!local2;renderer.shadowMap.enabled=!local2;
   far.position.set(F.x,0,F.z);clouds.position.set(F.x,0,F.z);clouds.rotation.y=t0*.004;
   sky.position.copy(cam.position);
   treeBiome(pF.s);
@@ -1171,15 +1067,6 @@ function hud(){
   $('s').textContent=Math.round(Math.abs(S.v)*3.6*.8);
   $('d').textContent=Math.max(0,Math.round(L-S.s));
   $('bfill').style.height=Math.round(S.boostM)+'%';
-  const sp=split();
-  $('hud2').style.display=sp?'flex':'none';
-  if(G.p2){
-    $('p2').textContent=rank(S2);$('np2').textContent=active().length;
-    $('t2').textContent=fmt(S2.fin!==null?S2.fin:Math.max(0,G.t),1);
-    $('s2').textContent=Math.round(Math.abs(S2.v)*3.6*.8);
-    $('d2').textContent=Math.max(0,Math.round(L-S2.s));
-  }
-  if(document.body.classList.contains('two')!==sp)document.body.classList.toggle('two',sp);
   if(G.ovMode&&t0-G.lastTbl>.3){G.lastTbl=t0;refreshOverlay()}
 }
 let last=performance.now(),t0=0;
@@ -1187,18 +1074,11 @@ MAPS.forEach((m,i)=>{const o=document.createElement('option');o.value=String(i);
 let savedMap=0;try{savedMap=+localStorage.getItem('rally_map')||0}catch(e){}
 G.map=clamp(savedMap,0,MAPS.length-1);buildMap(G.map);
 layout();updateWorld(0);hud();setOverlay('lobby');   // silnice, terén, brány i všechna auta jsou hotové před prvním snímkem
-function renderSplit(){     // levá polovina = hráč 1, pravá = hráč 2
-  const w=innerWidth,h=innerHeight;
-  renderer.setScissorTest(true);
-  renderer.setViewport(0,0,w/2,h);renderer.setScissor(0,0,w/2,h);renderer.render(scene,cam);
-  renderer.setViewport(w/2,0,w/2,h);renderer.setScissor(w/2,0,w/2,h);renderer.render(scene,cam2);
-  renderer.setScissorTest(false);
-}
 function loop(now){
   requestAnimationFrame(loop);
   const dt=Math.min((now-last)/1000,.05);last=now;t0+=dt;
   netFrame(dt);step(dt);updateWorld(dt);hud();
-  const sp3=split();if(sp3)renderSplit();else{renderer.setScissorTest(false);renderer.setViewport(0,0,innerWidth,innerHeight);renderer.render(scene,cam)}
+  renderer.setScissorTest(false);renderer.setViewport(0,0,innerWidth,innerHeight);renderer.render(scene,cam);
 }
 requestAnimationFrame(loop);
 </script>
