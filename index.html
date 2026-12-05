@@ -992,12 +992,18 @@ function checkRules(dt){        // vrací true, když hráče vrátily na trať
   R.wrongT=wrong?R.wrongT+dt:Math.max(0,R.wrongT-dt*2);
   if(R.wrongT>1.2)showToast('Špatný směr!','warn',450);
   // mimo trať
-  const off=Math.abs(S.d)>HALF+.8;const curAbsD=Math.abs(S.d);
-  if(off){if(curAbsD>R.lastD+0.1)R.offT+=dt;else if(curAbsD<R.lastD-0.1)R.offT=Math.max(0,R.offT-dt*2);else R.offT+=dt*0.5}
-  else R.offT=0;
-  R.lastD=curAbsD;
-  if(R.offT>8){respawn('Vracíme tě na trať');return true}
-  if(R.offT>2.5)showToast('Vrať se na trať!','warn',450);
+  const absD=Math.abs(S.d);
+  const off=absD>HALF+.8;
+  const returning=off&&absD<R.lastD-0.1;
+  if(off){
+    if(returning)R.offT=0;                 // vracím se zpět (i po trávě) → nereturnovat
+    else if(absD>R.lastD+0.1)R.offT+=dt;  // vzdaluji se → počítat
+    else R.offT+=dt*0.3;
+  } else R.offT=0;
+  R.lastD=absD;
+  // respawn až za polovinou volného místa mezi silnicemi (nebo po delším vzdalování), ne když sotva vyjedu
+  if(off&&!returning&&(absD>HALF*2||R.offT>6)){respawn('Vracíme tě na trať');return true}
+  if(off&&!returning&&(absD>HALF+2||R.offT>1))showToast('Vrať se na trať!','warn',450);
   return false;
 }
 function respawn2(msg){     // návrat druhého hráče: k poslední zelené kontrole, jinak k poslední projeté bráně
@@ -1030,12 +1036,17 @@ function checkRules2(dt){   // pravidla pro druhého hráče: zkratky, brány, m
     cp2Next++;cp2Last=g.s;
   }
   if(cp2Next<CPS.length&&cur>CPS[cp2Next].s+GATE_GRACE){respawn2('Zkratka! Vrať se na trať');return true}
-  const off=Math.abs(S2.d)>HALF+.8;const curAbsD2=Math.abs(S2.d);
-  if(off){if(curAbsD2>R2.lastD+0.1)R2.offT+=dt;else if(curAbsD2<R2.lastD-0.1)R2.offT=Math.max(0,R2.offT-dt*2);else R2.offT+=dt*0.5}
-  else R2.offT=0;
-  R2.lastD=curAbsD2;
-  if(R2.offT>8){respawn2('Vracíme tě na trať');return true}
-  if(R2.offT>2.5)showToast('Hráč 2: vrať se na trať!','warn',450);
+  const absD2=Math.abs(S2.d);
+  const off2=absD2>HALF+.8;
+  const returning2=off2&&absD2<R2.lastD-0.1;
+  if(off2){
+    if(returning2)R2.offT=0;
+    else if(absD2>R2.lastD+0.1)R2.offT+=dt;
+    else R2.offT+=dt*0.3;
+  } else R2.offT=0;
+  R2.lastD=absD2;
+  if(off2&&!returning2&&(absD2>HALF*2||R2.offT>6)){respawn2('Vracíme tě na trať');return true}
+  if(off2&&!returning2&&(absD2>HALF+2||R2.offT>1))showToast('Hráč 2: vrať se na trať!','warn',450);
   return false;
 }
 function step(dt){
