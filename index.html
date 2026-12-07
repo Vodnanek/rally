@@ -15,11 +15,11 @@ canvas{display:block}
 .chip small{display:block;font-weight:500;font-size:10px;opacity:.7;text-transform:uppercase;letter-spacing:.06em}
 #ctl{position:fixed;left:0;right:0;bottom:0;display:flex;justify-content:space-between;align-items:flex-end;pointer-events:none;padding:0 calc(env(safe-area-inset-right,0px) + 16px) calc(env(safe-area-inset-bottom,0px) + 14px) calc(env(safe-area-inset-left,0px) + 16px)}
 #steer{display:flex;gap:14px}
-#pedals{display:grid;grid-template-columns:auto auto;grid-template-areas:". boost" "brake gas";gap:12px}
+#pedals{display:grid;grid-template-columns:auto auto;grid-template-areas:"hand boost" "brake gas";gap:12px}
 .btn{pointer-events:auto;position:relative;overflow:hidden;width:min(15vw,120px);height:min(24vh,100px);border-radius:20px;background:var(--panel);display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:32px;font-weight:800;border:2px solid rgba(255,255,255,.25);text-align:center;line-height:1.1}
 .btn span{position:relative;z-index:1}.btn small{display:block;font-size:11px;font-weight:500;opacity:.85}
-#boost{grid-area:boost;font-size:20px}#brake{grid-area:brake;font-size:20px}#gas{grid-area:gas;font-size:22px}
-.btn.on{background:var(--accent)}#gas.on{background:#2fb36a}#boost.on{background:#18b4d4}
+#boost{grid-area:boost;font-size:20px}#brake{grid-area:brake;font-size:20px}#gas{grid-area:gas;font-size:22px}#hand{grid-area:hand;font-size:18px}
+.btn.on{background:var(--accent)}#gas.on{background:#2fb36a}#boost.on{background:#18b4d4}#hand.on{background:#d4a018}
 #bfill{position:absolute;left:0;bottom:0;width:100%;height:0%;background:rgba(56,232,255,.6);z-index:0}
 #fs{position:fixed;top:calc(env(safe-area-inset-top,0px) + 6px);right:calc(env(safe-area-inset-right,0px) + 10px);width:40px;height:40px;border-radius:12px;background:var(--panel);display:flex;align-items:center;justify-content:center;font-size:22px;z-index:20;border:1px solid rgba(255,255,255,.25)}
 /* na počítači s myší se ovládací tlačítka pro dotyk vůbec neukazují */
@@ -83,6 +83,7 @@ tr.me{background:rgba(255,90,54,.4);font-weight:700}
 <div id="ctl">
   <div id="steer"><div class="btn" id="bl"><span>◀</span></div><div class="btn" id="br"><span>▶</span></div></div>
   <div id="pedals">
+    <div class="btn" id="hand"><span>DRIFT<small>ruční brzda</small></span></div>
     <div class="btn" id="boost"><i id="bfill"></i><span>BOOST</span></div>
     <div class="btn" id="brake"><span>BRZDA<small>zpátečka</small></span></div>
     <div class="btn" id="gas"><span>PLYN</span></div>
@@ -486,7 +487,7 @@ function buildCar(colr){
 }
 const HC=[0xe8402a,0xff8c1a,0xe83e9a,0x26c6da,0xf5f5f5,0xa1d62b,0x8b5a2b,0x20242c];
 const BOTC=[0x2f6fe0,0xf2c230,0x2fb36a,0x9a4fd0],BOTN=['Modrý robot','Žlutý robot','Zelený robot','Fialový robot'],BOTB=[50,46,53,48];
-const base0=()=>({s:0,d:0,x:0,z:0,v:0,vx:0,vz:0,w:0,y:0,vy:0,air:false,gp:0,vgp:0,reset:true,boost:0,mud:false,fin:null,pitch:0,rollA:0,off:0,c0:0,h:0,on:false,seen:false,boostM:0,hit:0,sv:0});
+const base0=()=>({s:0,d:0,x:0,z:0,v:0,vx:0,vz:0,w:0,y:0,vy:0,air:false,gp:0,vgp:0,reset:true,boost:0,mud:false,fin:null,pitch:0,rollA:0,off:0,c0:0,h:0,on:false,seen:false,boostM:0,hit:0,sv:0,slip:0});
 const S=Object.assign(buildCar(HC[0]),base0(),{name:'Ty',color:HC[0],on:true});S.g.layers.set(0);
 const bots=BOTC.map((c,i)=>Object.assign(buildCar(c),base0(),{name:BOTN[i],color:c,base:BOTB[i],ph:Math.random()*6,isBot:true,bt:6+Math.random()*8}));
 const remotes=new Map();
@@ -520,21 +521,21 @@ document.addEventListener('fullscreenchange',()=>{fsEl.textContent=fsOn()?'🗗'
 const getNick=()=>String($('nick').value||'').replace(/[^\p{L}\p{N} ._-]/gu,'').trim().slice(0,14);
 try{$('nick').value=localStorage.getItem('rally_nick')||''}catch(e){}
 $('nick').oninput=()=>{try{localStorage.setItem('rally_nick',getNick())}catch(e){}};
-const keys={l:0,r:0,g:0,b:0,o:0};
+const keys={l:0,r:0,g:0,b:0,o:0,hb:0};
 const resetKeys=()=>{for(const k in keys)keys[k]=0};
 const bind=(el,k)=>{const on=e=>{e.preventDefault();keys[k]=1;el.classList.add('on')},off=e=>{e.preventDefault();keys[k]=0;el.classList.remove('on')};
   el.addEventListener('pointerdown',on);['pointerup','pointercancel','pointerleave'].forEach(n=>el.addEventListener(n,off))};
-bind($('bl'),'l');bind($('br'),'r');bind($('gas'),'g');bind($('brake'),'b');bind($('boost'),'o');
+bind($('bl'),'l');bind($('br'),'r');bind($('gas'),'g');bind($('brake'),'b');bind($('boost'),'o');bind($('hand'),'hb');
 const KM1={KeyA:'l',KeyD:'r',KeyW:'g',KeyS:'b',ShiftLeft:'o',ArrowLeft:'l',ArrowRight:'r',ArrowUp:'g',ArrowDown:'b',ShiftRight:'o'};
 addEventListener('keydown',e=>{
   const t=e.target;if(t&&(t.tagName==='INPUT'||t.tagName==='TEXTAREA'))return;
   const k=KM1[e.code];if(k){keys[k]=1;e.preventDefault()}
-  if(e.code==='Space'){keys.o=1;e.preventDefault()}
+  if(e.code==='Space'){keys.hb=1;e.preventDefault()}
 });
 addEventListener('keyup',e=>{
   const t=e.target;if(t&&(t.tagName==='INPUT'||t.tagName==='TEXTAREA'))return;
   const k=KM1[e.code];if(k)keys[k]=0;
-  if(e.code==='Space')keys.o=0;
+  if(e.code==='Space')keys.hb=0;
 });
 
 // ===== multiplayer (room capability; bez něj hra funguje sama) =====
@@ -669,7 +670,7 @@ const active=()=>{const a=[S];remotes.forEach(c=>{if(c.on)a.push(c)});if(G.bots)
 const score=c=>c.fin!==null?1e6-c.fin:c.s;
 const rank=c=>1+active().filter(o=>o!==c&&score(o)>score(c)).length;
 function setSlot(c,i){const row=Math.floor(i/3),lane=[-4.5,0,4.5][i%3],s=START_S-8-row*8,q=ptAt(s,P2);
-  Object.assign(c,{s,d:lane,x:q.x-q.fz*lane,z:q.z+q.fx*lane,c0:lane,off:lane,v:0,vx:0,vz:0,w:0,y:q.e+ROAD_TOP,vy:0,air:false,reset:true,boost:0,mud:false,fin:null,pitch:0,rollA:0,seen:false,hit:0,h:Math.atan2(q.fx,-q.fz)})}
+  Object.assign(c,{s,d:lane,x:q.x-q.fz*lane,z:q.z+q.fx*lane,c0:lane,off:lane,v:0,vx:0,vz:0,w:0,y:q.e+ROAD_TOP,vy:0,air:false,reset:true,boost:0,mud:false,fin:null,pitch:0,rollA:0,seen:false,hit:0,slip:0,h:Math.atan2(q.fx,-q.fz)})}
 function trackState(c){const p=proj(c.x,c.z);c.s=p.s;c.d=p.d}
 function botPose(b){const q=ptAt(b.s,P2);b.x=q.x-q.fz*b.off;b.z=q.z+q.fx*b.off;b.h=Math.atan2(q.fx,-q.fz)}
 function layout(){
@@ -694,7 +695,7 @@ function startRace(){
 $('go').onclick=startRace;
 $('mapsel').onchange=()=>{if(G.host)setMap(+$('mapsel').value)};
 $('bots').onchange=()=>{if(!G.host)return;setBots($('bots').checked);try{localStorage.setItem('rally_bots',G.bots?'1':'0')}catch(e){}};
-const LOBBY_MSG='Vlevo zatáčíš, vpravo je brzda/zpátečka, plyn a nad ním BOOST. Modré orby jsou vzácné a plní boost jen trochu; držíš-li BOOST, jedeš jako na plyn, dokud boost nedojde. Hnědé louže zpomalují, na mapách s ploty se dá drhnout o bariéry. S kamarády: pošli jim odkaz na tuto stránku, závod spouští hostitel (★). Dva na jednom počítači: levý hráč WASD + levý Shift, pravý hráč šipky + pravý Shift.';
+const LOBBY_MSG='Vlevo zatáčíš, vpravo je plyn, brzda/zpátečka, BOOST (Shift) a DRIFT (mezerník / ruční brzda). Mezerník utrhne zadní kola: v driftu můžeš déle držet plyn a řídit smyk, po puštění se auto srovná. Modré orby plní boost, hnědé louže zpomalují a na mapách s ploty se dá drhnout o bariéry. S kamarády: pošli jim odkaz na tuto stránku, závod spouští hostitel (★).';
 function setOverlay(mode){
   G.ovMode=mode==='off'?'':mode;
   if(mode==='off'){$('ov').style.display='none';return}
@@ -808,11 +809,13 @@ function botCollisions(){
 function stepPlayer(c,inp,dt){   // stejná fyzika pro hráče 1 i hráče 2; inp = klávesy daného hráče
   const run=G.state==='run'&&c.fin===null,fx=Math.sin(c.h),fz=-Math.cos(c.h),rx=Math.cos(c.h),rz=Math.sin(c.h);
   let vf=c.vx*fx+c.vz*fz,vl=c.vx*rx+c.vz*rz;
-  let steer=c.sv,gas=run&&inp.g,brake=run&&inp.b,bo=run&&inp.o;
+  let steer=c.sv,gas=run&&inp.g,brake=run&&inp.b,bo=run&&inp.o,hb=run&&inp.hb;
   if(!run){ptAt(c.s,P2);let e=Math.atan2(P2.fx,-P2.fz)-c.h;e=Math.atan2(Math.sin(e),Math.cos(e));steer=clamp(e*2-c.d*.04,-1,1);brake=vf>1}
   const onRoad=Math.abs(c.d)<=RIBBON;
   let vmax=onRoad?64:24,grip=onRoad?9:3.2;
   if(c.mud){vmax=Math.min(vmax,20);grip=2.2}
+  const hbActive=hb&&!c.air&&Math.abs(vf)>3;
+  if(hbActive)grip=Math.min(grip,onRoad?1.5:1.1);
   const boosting=bo&&c.boostM>0;
   if(boosting){c.boostM=Math.max(0,c.boostM-25*dt);vmax*=1.45}
   c.boost=boosting?1:0;
@@ -820,17 +823,22 @@ function stepPlayer(c,inp,dt){   // stejná fyzika pro hráče 1 i hráče 2; in
   if(!c.air){
     const sl=(groundH(c.x+fx,c.z+fz)-groundH(c.x-fx,c.z-fz))/2;
     let a=0;
-    if(gasOn&&vf<vmax)a+=(boosting?70:46)*(1-Math.max(0,vf)/vmax);
+    if(gasOn&&vf<vmax)a+=(boosting?70:46)*(hbActive?.7:1)*(1-Math.max(0,vf)/vmax);
     if(brake)a+=vf>.8?-60:(vf>-14?-22:0);
+    if(hbActive)a-=Math.sign(vf)*(8+(onRoad?0:8)+(c.mud?10:0));
     if(Math.abs(vf)>.3)a-=Math.sign(vf)*(1.5+(onRoad?0:6)+(c.mud?10:0));
     a-=14*sl;if(vf>vmax)a-=40;
     const nv=vf+a*dt;
     vf=(!gasOn&&!brake&&vf*nv<0)?0:nv;
-    const dvl=vl*Math.min(1,grip*dt);vl-=dvl;   // smyk se jen maže; nesmí přidávat rychlost dopředu
-    const wm=2.4*Math.min(1,Math.abs(vf)/9)/(1+Math.abs(vf)/42)*(vf<0?-1:1);
+    const dgrip=(!hbActive&&Math.abs(vl)>6)?Math.max(4,grip*.65):grip;
+    const dvl=vl*Math.min(1,dgrip*dt);vl-=dvl;   // smyk se jen maže; nesmí přidávat rychlost dopředu
+    if(hbActive)vl-=steer*Math.min(Math.abs(vf)*.16,3.2)*dt;   // zadní náprava se utrhne do smyku
+    const ms=Math.abs(vf)*1.2+5;vl=clamp(vl,-ms,ms);
+    const wm=2.4*Math.min(1,Math.abs(vf)/9)/(1+Math.abs(vf)/42)*(vf<0?-1:1)*(hbActive?1.55:1);
     c.h+=(steer*wm+c.w)*dt;
   }else c.h+=(steer*.7+c.w)*dt;
   c.w*=Math.max(0,1-3*dt);
+  c.slip=vl;
   c.vx=fx*vf+rx*vl;c.vz=fz*vf+rz*vl;
   c.x+=c.vx*dt;c.z+=c.vz*dt;c.v=vf;
 }
@@ -1029,7 +1037,7 @@ function pose(c,dt,mode){
     tr=Math.atan2(groundH(c.x+rx,c.z+rz)-groundH(c.x-rx,c.z-rz),2)}
   const k=Math.min(1,dt*10);c.pitch+=(tp-c.pitch)*k;c.rollA+=(tr-c.rollA)*k;
   c.roll.rotation.x=c.pitch;
-    c.roll.rotation.z=c.rollA+(mode==='p'?c.sv*Math.min(1,Math.abs(c.v)/40)*.07:0);
+    c.roll.rotation.z=c.rollA+(mode==='p'?c.sv*Math.min(1,Math.abs(c.v)/40)*.07:0)-clamp((c.slip||0)/14,-1,1)*.13;
   c.wheels.forEach(o=>{o.w.rotation.x-=c.v*dt/.48;if(mode==='p'&&o.f)o.p.rotation.y=-c.sv*.5});
 }
 function focus(){if(G.state==='spec'){let b=null;remotes.forEach(c=>{if(c.on&&(!b||c.s>b.s))b=c});return b||S}return S}
