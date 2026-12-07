@@ -515,23 +515,57 @@ function audioInit(){
 function resumeAudio(){const ac=audioInit();if(ac&&ac.state==='suspended'){try{ac.resume()}catch(e){}}}
 function applyMute(){if(SFX.master)SFX.master.gain.value=SFX.muted?0:.55;
   const b=$('snd');if(b){b.textContent=SFX.muted?'🔇':'🔊';b.style.opacity=SFX.muted?.55:1}}
-function engineVoice(){      // čtyřválec: základní zážehy + harmonické výfuku, zkreslení a rezonance
-  const ac=audioInit();if(!ac||!ac.createOscillator||!ac.createGain)return null;
+// Nahraný motor: smyčka = dvě otáčky při 800 ot./min. Zážehy válců, rezonance výfuku
+// i šum sání se spočítají do AudioBufferu, takže se přehrává jako skutečná nahrávka.
+// Všechno je periodické v délce smyčky → bez lupnutí na jejím konci.
+let EBUF=null,EBASE=800;
+function engineBuffer(ac){
+  if(EBUF)return EBUF;
+  if(!ac.createBuffer)return null;
+  const sr=ac.sampleRate||44100;
+  const n=Math.max(4096,Math.round(sr*0.15));      // dvě otáčky při 800 ot./min
+  const T=n/sr,f0=1/T,fire=4*f0;                    // 4 zážehy na dvě otáčky
+  const d=new Float32Array(n);
+  let seed=987654321;const rnd=()=>{seed=(seed*1103515245+12345)&0x7fffffff;return seed/1073741823.5-1};
+  const TAU=Math.PI*2;
+  for(let i=0;i<n;i++){
+    const t=i/sr,ph=i/n;
+    let v=0;
+    // kmitočtová struktura výfuku – harmonické zážehové frekvence
+    for(let k=1;k<=12;k++)v+=0.30/Math.pow(k,.95)*Math.sin(TAU*k*fire*t+k*.7);
+    // čtyři zážehy za smyčku: tlaková špička, rezonance potrubí, dozvuk a sání
+    for(let c=0;c<4;c++){
+      const tau=((ph-c/4+1)%1)*T;                   // čas od zážehu (s)
+      const at=Math.min(1,tau/0.0015);
+      const eF=at*Math.exp(-tau/0.004);              // tlaková špička
+      const eB=at*Math.exp(-tau/0.014);              // tělo zážehu
+      const eL=at*Math.exp(-tau/0.032);              // dozvuk výfuku
+      v+=eF*(rnd()*0.26+0.18*Math.sin(TAU*760*t));    // syčení hoření
+      v+=eB*(0.34*Math.sin(TAU*185*t)+0.2*Math.sin(TAU*370*t)+0.1*Math.sin(TAU*555*t));
+      v+=eL*0.7*Math.sin(TAU*74*t);                  // dunění potrubí
+      v+=eB*rnd()*0.07;                              // šum sání
+    }
+    d[i]=v;
+  }
+  // filtr (dusí pískání), ss složka, saturace a normalizace na −1 dB
+  const a=1-Math.exp(-TAU*1800/sr);let lp=0,hp=0,prev=0,mx=0;
+  for(let i=0;i<n;i++){lp+=(d[i]-lp)*a;hp=lp-prev*0.9995;prev=lp;d[i]=hp}
+  for(let i=0;i<n;i++)mx=Math.max(mx,Math.abs(d[i]));
+  const g0=mx>0?0.89/mx:1;
+  for(let i=0;i<n;i++){d[i]=Math.tanh(d[i]*g0*1.4)}
+  const b=ac.createBuffer(1,n,sr);b.getChannelData(0).set(d);EBUF=b;return b;
+}
+function engineVoice(){
+  const ac=audioInit();if(!ac)return null;
+  const buf=engineBuffer(ac);
+  if(!buf||!ac.createBufferSource)return null;
   try{
+    const src=ac.createBufferSource();src.buffer=buf;src.loop=true;
     const g=ac.createGain();g.gain.value=0;
     let head=g,lp=null;
-    if(ac.createBiquadFilter){lp=ac.createBiquadFilter();lp.type='lowpass';lp.frequency.value=1200;lp.Q.value=2.5;lp.connect(g);head=lp}
-    if(ac.createWaveShaper){                                // jemné zkreslení = chraplavý výfuk
-      try{const sh=ac.createWaveShaper(),n=512,c=new Float32Array(n);
-        for(let i=0;i<n;i++){const x=i/(n-1)*2-1;c[i]=Math.tanh(x*2.2)}
-        sh.curve=c;sh.connect(head);head=sh}catch(e){}
-    }
-    const mk=(type,mul,lvl)=>{const o=ac.createOscillator(),og=ac.createGain();
-      o.type=type;og.gain.value=lvl;o.connect(og);og.connect(head);o.start();return {o,mul}};
-    // 1× základní tón zážehů, 2× a 3× harmonická, půl a čtvrtina = dunivý spodek
-    const v={g,lp,rpm:.12,load:0,oscs:[mk('sawtooth',1,.42),mk('sawtooth',2,.22),mk('square',3,.12),mk('sawtooth',.5,.3),mk('sine',.25,.22)]};
-    g.connect(SFX.master);
-    return v;
+    if(ac.createBiquadFilter){lp=ac.createBiquadFilter();lp.type='lowpass';lp.frequency.value=2000;lp.Q.value=.8;lp.connect(g);head=lp}
+    src.connect(head);g.connect(SFX.master);src.start();
+    return {g,lp,src,rpm:.12,load:0,det:1+(Math.random()-.5)*.04};
   }catch(e){return null}
 }
 function voiceTick(c,dt,base,gas){
@@ -547,8 +581,7 @@ function voiceTick(c,dt,base,gas){
   v.rpm+=(tgt-v.rpm)*Math.min(1,dt*(tgt>v.rpm?10:6));
   v.load+=((gas?1:0)-v.load)*Math.min(1,dt*8);
   const rpm=(900+v.rpm*6300)*(1+Math.min(.08,Math.abs(c.slip||0)/80));  // 900–7200 ot./min
-  const hz=rpm/30;                                                    // 4válec: 2 zážehy/ot.
-  for(const o of v.oscs)o.o.frequency.value=hz*o.mul;
+  if(v.src)v.src.playbackRate.value=clamp(rpm/EBASE,.5,8)*v.det;        // přehrání smyčky = otáčky
   let vol=base*(.2+.55*v.rpm+.18*v.load);
   if(c!==S){const d=Math.hypot(c.x-S.x,c.z-S.z);vol*=1/(1+(d/22)*(d/22))}   // vzdálenější auta tišeji
   if(c.air)vol*=.6;
