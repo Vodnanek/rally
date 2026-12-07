@@ -515,15 +515,21 @@ function audioInit(){
 function resumeAudio(){const ac=audioInit();if(ac&&ac.state==='suspended'){try{ac.resume()}catch(e){}}}
 function applyMute(){if(SFX.master)SFX.master.gain.value=SFX.muted?0:.55;
   const b=$('snd');if(b){b.textContent=SFX.muted?'🔇':'🔊';b.style.opacity=SFX.muted?.55:1}}
-function engineVoice(){      // jeden hlas = tři oscilátory přes lowpass: sytý motor, ne pískání
+function engineVoice(){      // čtyřválec: základní zážehy + harmonické výfuku, zkreslení a rezonance
   const ac=audioInit();if(!ac||!ac.createOscillator||!ac.createGain)return null;
   try{
     const g=ac.createGain();g.gain.value=0;
     let head=g,lp=null;
-    if(ac.createBiquadFilter){lp=ac.createBiquadFilter();lp.type='lowpass';lp.frequency.value=900;lp.Q.value=.8;lp.connect(g);head=lp}
+    if(ac.createBiquadFilter){lp=ac.createBiquadFilter();lp.type='lowpass';lp.frequency.value=1200;lp.Q.value=2.5;lp.connect(g);head=lp}
+    if(ac.createWaveShaper){                                // jemné zkreslení = chraplavý výfuk
+      try{const sh=ac.createWaveShaper(),n=512,c=new Float32Array(n);
+        for(let i=0;i<n;i++){const x=i/(n-1)*2-1;c[i]=Math.tanh(x*2.2)}
+        sh.curve=c;sh.connect(head);head=sh}catch(e){}
+    }
     const mk=(type,mul,lvl)=>{const o=ac.createOscillator(),og=ac.createGain();
       o.type=type;og.gain.value=lvl;o.connect(og);og.connect(head);o.start();return {o,mul}};
-    const v={g,lp,o1:mk('sawtooth',1,.55),o2:mk('sawtooth',1.011,.3),o3:mk('square',.5,.32),rpm:.12};
+    // 1× základní tón zážehů, 2× a 3× harmonická, půl a čtvrtina = dunivý spodek
+    const v={g,lp,rpm:.12,load:0,oscs:[mk('sawtooth',1,.42),mk('sawtooth',2,.22),mk('square',3,.12),mk('sawtooth',.5,.3),mk('sine',.25,.22)]};
     g.connect(SFX.master);
     return v;
   }catch(e){return null}
@@ -537,15 +543,17 @@ function voiceTick(c,dt,base,gas){
   let gear=0,lo=0;
   for(let i=0;i<GM.length;i++){if(sp<=GM[i]||i===GM.length-1){gear=i;break}lo=GM[i]}
   const f=clamp((sp-lo)/Math.max(3,GM[gear]-lo),.1,1);
-  const tgt=clamp(f+(gas&&sp<GM[gear]*.92?.07:0),0,1);
-  v.rpm+=(tgt-v.rpm)*Math.min(1,dt*(tgt>v.rpm?9:5));
-  const hz=(30+v.rpm*175)*(1+Math.min(.12,Math.abs(c.slip||0)/60));
-  v.o1.o.frequency.value=hz;v.o2.o.frequency.value=hz*1.012;v.o3.o.frequency.value=hz*.5;
-  let vol=base*(.3+.7*v.rpm);
+  const tgt=clamp(f+(gas&&sp<GM[gear]*.92?.08:0),0,1);
+  v.rpm+=(tgt-v.rpm)*Math.min(1,dt*(tgt>v.rpm?10:6));
+  v.load+=((gas?1:0)-v.load)*Math.min(1,dt*8);
+  const rpm=(900+v.rpm*6300)*(1+Math.min(.08,Math.abs(c.slip||0)/80));  // 900–7200 ot./min
+  const hz=rpm/30;                                                    // 4válec: 2 zážehy/ot.
+  for(const o of v.oscs)o.o.frequency.value=hz*o.mul;
+  let vol=base*(.2+.55*v.rpm+.18*v.load);
   if(c!==S){const d=Math.hypot(c.x-S.x,c.z-S.z);vol*=1/(1+(d/22)*(d/22))}   // vzdálenější auta tišeji
   if(c.air)vol*=.6;
   v.g.gain.value+=(vol-v.g.gain.value)*Math.min(1,dt*9);
-  if(v.lp)v.lp.frequency.value=500+v.rpm*2400;
+  if(v.lp)v.lp.frequency.value=500+Math.min(1,rpm/7200)*3400+v.load*900;
 }
 function audioTick(dt){
   if(!SFX.ac)return;
@@ -893,7 +901,9 @@ function stepPlayer(c,inp,dt){   // stejná fyzika pro hráče 1 i hráče 2; in
       const hbDecel=(onRoad?6.6:4.2)*(c.mud?.6:1)*(1-Math.min(.45,slipAng*.4));
       a-=Math.sign(vf||1)*hbDecel;
     }
-    if(Math.abs(vf)>.3)a-=Math.sign(vf)*(1.5+(onRoad?0:6)+(c.mud?10:0));
+    const reversing=brake&&!gasOn&&vf<=0.6&&slipAbs<2.5;   // tlačítko BRZDA = zpátečka
+    if(reversing)a-=12;                                     // rozjezd dozadu i na trávě
+    if(Math.abs(vf)>.3&&!reversing)a-=Math.sign(vf)*(1.5+(onRoad?0:6)+(c.mud?10:0));
     a-=14*sl;if(vf>vmax)a-=40;
     a-=Math.sign(vf)*Math.min(4,slipAbs*.35);               // smyk pálí rychlost jako skutečné gumy
     // co guma přenese podélně, je dané třením – motor víc síly na silnici nedostane
@@ -901,6 +911,7 @@ function stepPlayer(c,inp,dt){   // stejná fyzika pro hráče 1 i hráče 2; in
     a=clamp(a,-aCap,aCap);
     const nv=vf+a*dt;
     vf=(!gasOn&&!brake&&vf*nv<0)?0:nv;
+    if(vf<-11)vf=-11;
     if(hbActive&&!gasOn&&Math.abs(vf)<0.6)vf=0;             // zablokovaná kola auto na místě podrží
 
     // ===== boční dynamika: smykové úhly obou náprav, tření a přenos hmotnosti =====
@@ -932,14 +943,12 @@ function stepPlayer(c,inp,dt){   // stejná fyzika pro hráče 1 i hráče 2; in
     // nožní brzda: působí proti směru jízdy, ne proti přídi. Ve smyku tím pádem
     // auto zpomaluje, ale smyk (směr pohybu) to nezastaví – nezastaví se přes noc.
     // Zablokované brzděné gumy navíc ztrácejí část boční přilnavosti.
-    if(brake){
-      if(vf<-0.4){vf=Math.max(-12,vf-8*dt)}                         // už couvám: tlačítko drží zpátečku
-      else if(vf<=0.6&&slipAbs<2.5&&!gasOn){vf=Math.max(-12,vf-6*dt)} // stojím: rozjezd dozadu
-      else{
-        const bDec=(onRoad?12.5:8)*(c.mud?.7:1)*(1-Math.min(.3,slipAng*.25));
-        const sp=Math.hypot(vf,vl),k=sp>1e-4?Math.max(0,sp-bDec*dt)/sp:0;
-        vf*=k;vl*=k;
-      }
+    if(brake&&vf>0.6){
+      // nožní brzda brzdí jen tu část rychlosti, která jde po ose auta – čím víc jede
+      // auto bokem, tím menší podíl brzdy zabírá a smyk si nese svoji rychlost dál.
+      const sp=Math.max(.5,Math.hypot(vf,vl)),fwd=clamp(vf/sp,0,1);
+      const bDec=(onRoad?17:11)*(c.mud?.7:1)*fwd*fwd;
+      vf=Math.max(0,vf-bDec*dt);
     }
     const ms=speed*2.6+4;vl=clamp(vl,-ms,ms);
     const wm=2.4*Math.min(1,speed/9)/(1+speed/42)*(vf<0?-1:1);
