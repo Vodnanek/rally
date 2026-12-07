@@ -487,7 +487,7 @@ function buildCar(colr){
 }
 const HC=[0xe8402a,0xff8c1a,0xe83e9a,0x26c6da,0xf5f5f5,0xa1d62b,0x8b5a2b,0x20242c];
 const BOTC=[0x2f6fe0,0xf2c230,0x2fb36a,0x9a4fd0],BOTN=['Modrý robot','Žlutý robot','Zelený robot','Fialový robot'],BOTB=[50,46,53,48];
-const base0=()=>({s:0,d:0,x:0,z:0,v:0,vx:0,vz:0,w:0,y:0,vy:0,air:false,gp:0,vgp:0,reset:true,boost:0,mud:false,fin:null,pitch:0,rollA:0,off:0,c0:0,h:0,on:false,seen:false,boostM:0,hit:0,sv:0,slip:0,yawM:0,driftT:0,fyF:0,fyR:0});
+const base0=()=>({s:0,d:0,x:0,z:0,v:0,vx:0,vz:0,w:0,y:0,vy:0,air:false,gp:0,vgp:0,reset:true,boost:0,mud:false,fin:null,pitch:0,rollA:0,off:0,c0:0,h:0,on:false,seen:false,boostM:0,hit:0,sv:0,slip:0,fyF:0,fyR:0});
 const S=Object.assign(buildCar(HC[0]),base0(),{name:'Ty',color:HC[0],on:true});S.g.layers.set(0);
 const bots=BOTC.map((c,i)=>Object.assign(buildCar(c),base0(),{name:BOTN[i],color:c,base:BOTB[i],ph:Math.random()*6,isBot:true,bt:6+Math.random()*8}));
 const remotes=new Map();
@@ -518,54 +518,65 @@ function applyMute(){if(SFX.master)SFX.master.gain.value=SFX.muted?0:.55;
 // Nahraný motor: smyčka = dvě otáčky při 800 ot./min. Zážehy válců, rezonance výfuku
 // i šum sání se spočítají do AudioBufferu, takže se přehrává jako skutečná nahrávka.
 // Všechno je periodické v délce smyčky → bez lupnutí na jejím konci.
-let EBUF=null,EBASE=800;
-function engineBuffer(ac){
-  if(EBUF)return EBUF;
+// Dvě nahrané smyčky motoru: lehký plyn a plný plyn. Každá jsou dvě otáčky při
+// 800 ot./min (zážehy válců, rezonance výfuku, šum sání) a ve hře se mezi nimi
+// plynule prolíná podle plynu a otáček, takže zvuk není pořád stejný.
+const EBUF=[null,null],EBASE=800;
+function engineBuffer(ac,hi){
+  const ix=hi?1:0;
+  if(EBUF[ix])return EBUF[ix];
   if(!ac.createBuffer)return null;
   const sr=ac.sampleRate||44100;
   const n=Math.max(4096,Math.round(sr*0.15));      // dvě otáčky při 800 ot./min
   const T=n/sr,f0=1/T,fire=4*f0;                    // 4 zážehy na dvě otáčky
   const d=new Float32Array(n);
-  let seed=987654321;const rnd=()=>{seed=(seed*1103515245+12345)&0x7fffffff;return seed/1073741823.5-1};
+  let seed=hi?987654321:24681357;
+  const rnd=()=>{seed=(seed*1103515245+12345)&0x7fffffff;return seed/1073741823.5-1};
   const TAU=Math.PI*2;
+  // plný plyn: ostřejší zážehy, víc syčení a sání, jasnější filtr – jiný charakter
+  const HA=hi?0.30:0.20,HP=hi?.95:1.2,NZ=hi?0.28:0.11,S1=hi?0.18:0.10;
+  const S2=hi?0.34:0.19,S3=hi?0.20:0.10,S4=hi?0.10:0.05;
+  const LOW=hi?0.7:0.45,INT=hi?0.08:0.035,FC=hi?1800:1050,SAT=hi?1.45:1.15;
   for(let i=0;i<n;i++){
     const t=i/sr,ph=i/n;
     let v=0;
     // kmitočtová struktura výfuku – harmonické zážehové frekvence
-    for(let k=1;k<=12;k++)v+=0.30/Math.pow(k,.95)*Math.sin(TAU*k*fire*t+k*.7);
+    for(let k=1;k<=12;k++)v+=HA/Math.pow(k,HP)*Math.sin(TAU*k*fire*t+k*.7);
     // čtyři zážehy za smyčku: tlaková špička, rezonance potrubí, dozvuk a sání
     for(let c=0;c<4;c++){
       const tau=((ph-c/4+1)%1)*T;                   // čas od zážehu (s)
       const at=Math.min(1,tau/0.0015);
-      const eF=at*Math.exp(-tau/0.004);              // tlaková špička
-      const eB=at*Math.exp(-tau/0.014);              // tělo zážehu
-      const eL=at*Math.exp(-tau/0.032);              // dozvuk výfuku
-      v+=eF*(rnd()*0.26+0.18*Math.sin(TAU*760*t));    // syčení hoření
-      v+=eB*(0.34*Math.sin(TAU*185*t)+0.2*Math.sin(TAU*370*t)+0.1*Math.sin(TAU*555*t));
-      v+=eL*0.7*Math.sin(TAU*74*t);                  // dunění potrubí
-      v+=eB*rnd()*0.07;                              // šum sání
+      const eF=at*Math.exp(-tau/(hi?0.0045:0.0035));   // tlaková špička
+      const eB=at*Math.exp(-tau/(hi?0.015:0.012));     // tělo zážehu
+      const eL=at*Math.exp(-tau/(hi?0.034:0.026));     // dozvuk výfuku
+      v+=eF*(rnd()*NZ+S1*Math.sin(TAU*760*t));         // syčení hoření
+      v+=eB*(S2*Math.sin(TAU*185*t)+S3*Math.sin(TAU*370*t)+S4*Math.sin(TAU*555*t));
+      v+=eL*LOW*Math.sin(TAU*74*t);                    // dunění potrubí
+      v+=eB*rnd()*INT;                                 // šum sání
     }
     d[i]=v;
   }
   // filtr (dusí pískání), ss složka, saturace a normalizace na −1 dB
-  const a=1-Math.exp(-TAU*1800/sr);let lp=0,hp=0,prev=0,mx=0;
+  const a=1-Math.exp(-TAU*FC/sr);let lp=0,hp=0,prev=0,mx=0;
   for(let i=0;i<n;i++){lp+=(d[i]-lp)*a;hp=lp-prev*0.9995;prev=lp;d[i]=hp}
   for(let i=0;i<n;i++)mx=Math.max(mx,Math.abs(d[i]));
   const g0=mx>0?0.89/mx:1;
-  for(let i=0;i<n;i++){d[i]=Math.tanh(d[i]*g0*1.4)}
-  const b=ac.createBuffer(1,n,sr);b.getChannelData(0).set(d);EBUF=b;return b;
+  for(let i=0;i<n;i++)d[i]=Math.tanh(d[i]*g0*SAT);
+  const b=ac.createBuffer(1,n,sr);b.getChannelData(0).set(d);EBUF[ix]=b;return b;
 }
 function engineVoice(){
   const ac=audioInit();if(!ac)return null;
-  const buf=engineBuffer(ac);
-  if(!buf||!ac.createBufferSource)return null;
+  const soft=engineBuffer(ac,false),hard=engineBuffer(ac,true);
+  if(!soft||!hard||!ac.createBufferSource)return null;
   try{
-    const src=ac.createBufferSource();src.buffer=buf;src.loop=true;
-    const g=ac.createGain();g.gain.value=0;
+    const g=ac.createGain();g.gain.value=1;
     let head=g,lp=null;
-    if(ac.createBiquadFilter){lp=ac.createBiquadFilter();lp.type='lowpass';lp.frequency.value=2000;lp.Q.value=.8;lp.connect(g);head=lp}
-    src.connect(head);g.connect(SFX.master);src.start();
-    return {g,lp,src,rpm:.12,load:0,det:1+(Math.random()-.5)*.04};
+    if(ac.createBiquadFilter){lp=ac.createBiquadFilter();lp.type='lowpass';lp.frequency.value=1400;lp.Q.value=.8;lp.connect(g);head=lp}
+    const mk=buf=>{const s=ac.createBufferSource(),gg=ac.createGain();
+      s.buffer=buf;s.loop=true;gg.gain.value=0;s.connect(gg);gg.connect(head);s.start();return {s,gg}};
+    const v={g,lp,soft:mk(soft),hard:mk(hard),rpm:.12,load:0,mix:0,vol:0,det:1+(Math.random()-.5)*.04};
+    g.connect(SFX.master);
+    return v;
   }catch(e){return null}
 }
 function voiceTick(c,dt,base,gas){
@@ -581,12 +592,17 @@ function voiceTick(c,dt,base,gas){
   v.rpm+=(tgt-v.rpm)*Math.min(1,dt*(tgt>v.rpm?10:6));
   v.load+=((gas?1:0)-v.load)*Math.min(1,dt*8);
   const rpm=(900+v.rpm*6300)*(1+Math.min(.08,Math.abs(c.slip||0)/80));  // 900–7200 ot./min
-  if(v.src)v.src.playbackRate.value=clamp(rpm/EBASE,.5,8)*v.det;        // přehrání smyčky = otáčky
+  const rate=clamp(rpm/EBASE,.5,8)*v.det;                              // přehrání smyčky = otáčky
+  v.soft.s.playbackRate.value=rate;v.hard.s.playbackRate.value=rate;
+  // prolínání: volnoběh a ustálená jízda = lehká smyčka, plný plyn = ostrá
+  const mx=clamp(v.load*(.55+.45*Math.min(1,rpm/7200)),0,1);
+  v.mix+=(mx-v.mix)*Math.min(1,dt*6);
   let vol=base*(.2+.55*v.rpm+.18*v.load);
   if(c!==S){const d=Math.hypot(c.x-S.x,c.z-S.z);vol*=1/(1+(d/22)*(d/22))}   // vzdálenější auta tišeji
   if(c.air)vol*=.6;
-  v.g.gain.value+=(vol-v.g.gain.value)*Math.min(1,dt*9);
-  if(v.lp)v.lp.frequency.value=500+Math.min(1,rpm/7200)*3400+v.load*900;
+  v.vol+=(vol-v.vol)*Math.min(1,dt*9);
+  if(v.soft&&v.hard){v.soft.gg.gain.value=v.vol*(1-v.mix);v.hard.gg.gain.value=v.vol*v.mix}
+  if(v.lp)v.lp.frequency.value=700+Math.min(1,rpm/7200)*2200+v.mix*1400;
 }
 function audioTick(dt){
   if(!SFX.ac)return;
@@ -767,7 +783,7 @@ const active=()=>{const a=[S];remotes.forEach(c=>{if(c.on)a.push(c)});if(G.bots)
 const score=c=>c.fin!==null?1e6-c.fin:c.s;
 const rank=c=>1+active().filter(o=>o!==c&&score(o)>score(c)).length;
 function setSlot(c,i){const row=Math.floor(i/3),lane=[-4.5,0,4.5][i%3],s=START_S-8-row*8,q=ptAt(s,P2);
-  Object.assign(c,{s,d:lane,x:q.x-q.fz*lane,z:q.z+q.fx*lane,c0:lane,off:lane,v:0,vx:0,vz:0,w:0,y:q.e+ROAD_TOP,vy:0,air:false,reset:true,boost:0,mud:false,fin:null,pitch:0,rollA:0,seen:false,hit:0,slip:0,yawM:0,driftT:0,fyF:0,fyR:0,h:Math.atan2(q.fx,-q.fz)})}
+  Object.assign(c,{s,d:lane,x:q.x-q.fz*lane,z:q.z+q.fx*lane,c0:lane,off:lane,v:0,vx:0,vz:0,w:0,y:q.e+ROAD_TOP,vy:0,air:false,reset:true,boost:0,mud:false,fin:null,pitch:0,rollA:0,seen:false,hit:0,slip:0,fyF:0,fyR:0,h:Math.atan2(q.fx,-q.fz)})}
 function trackState(c){const p=proj(c.x,c.z);c.s=p.s;c.d=p.d}
 function botPose(b){const q=ptAt(b.s,P2);b.x=q.x-q.fz*b.off;b.z=q.z+q.fx*b.off;b.h=Math.atan2(q.fx,-q.fz)}
 function layout(){
@@ -910,8 +926,8 @@ function stepPlayer(c,inp,dt){   // stejná fyzika pro hráče 1 i hráče 2; in
   if(!run){ptAt(c.s,P2);let e=Math.atan2(P2.fx,-P2.fz)-c.h;e=Math.atan2(Math.sin(e),Math.cos(e));steer=clamp(e*2-c.d*.04,-1,1);brake=vf>1}
   const GA_LAT=9.81;                                       // tíhové zrychlení pro grip
   const onRoad=Math.abs(c.d)<=RIBBON;
-  let vmax=onRoad?64:24,grip=onRoad?9:3.2;
-  if(c.mud){vmax=Math.min(vmax,20);grip=2.2}
+  let vmax=onRoad?64:24;
+  if(c.mud)vmax=Math.min(vmax,20);
   const hbActive=hb&&!c.air&&Math.abs(vf)>0.15;   // ručka brzdí v celém rozsahu rychlostí, i při dojíždění
   const boosting=bo&&c.boostM>0;
   if(boosting){c.boostM=Math.max(0,c.boostM-25*dt);vmax*=1.45}
@@ -921,9 +937,6 @@ function stepPlayer(c,inp,dt){   // stejná fyzika pro hráče 1 i hráče 2; in
     const sl=(groundH(c.x+fx,c.z+fz)-groundH(c.x-fx,c.z-fz))/2;
     const speed=Math.abs(vf),slipAbs=Math.abs(vl);
     const slipAng=speed>1.5?Math.atan2(slipAbs,speed):0;   // úhel smyku (0 = jede po přímce)
-    const alignDir=vl>0?1:-1;                              // kam míří vektor jízdy vůči přídi
-    const counter=slipAbs>1&&steer*alignDir>0.12;          // hráč srovnává smyk protirejdem
-    const intoSlide=slipAbs>1&&steer*alignDir<-0.12;       // rejd do smyku
     let a=0;
     if(gasOn&&vf<vmax)a+=(boosting?70:46)*(hbActive?.85:1)*(1-Math.max(0,vf)/vmax);
 
@@ -988,7 +1001,7 @@ function stepPlayer(c,inp,dt){   // stejná fyzika pro hráče 1 i hráče 2; in
     const kin=clamp(1-speed/7,0,1);                         // pomalá jízda = kinematické řízení
     c.h+=(steer*wm*kin+c.w)*dt;
     c.w=clamp(c.w,-3.2,3.2);
-  }else{c.h+=(steer*.7+c.w)*dt;c.yawM*=Math.max(0,1-2*dt)}
+  }else c.h+=(steer*.7+c.w)*dt;
   c.w*=Math.max(0,1-(c.air?2.5:.5)*dt);
   c.slip=vl;
   c.vx=fx*vf+rx*vl;c.vz=fz*vf+rz*vl;
@@ -1083,7 +1096,7 @@ function showToast(t,cls,ms){const el=$('toast');if(R.last!==t||el.className!==c
 function respawn(msg){
   // na rally se vracíme k poslední zelené kontrole, kterou jsem projel (jinak k poslední neviditelné)
   const base=VCPS.length?VCLAST:cpLast,s=base+(base===START_S?4:2),q=ptAt(s,P2);
-  Object.assign(S,{s,d:0,x:q.x,z:q.z,h:Math.atan2(q.fx,-q.fz),vx:0,vz:0,v:0,w:0,vy:0,air:false,reset:true,boost:0,mud:false,pitch:0,rollA:0,slip:0,yawM:0,driftT:0,fyF:0,fyR:0});
+  Object.assign(S,{s,d:0,x:q.x,z:q.z,h:Math.atan2(q.fx,-q.fz),vx:0,vz:0,v:0,w:0,vy:0,air:false,reset:true,boost:0,mud:false,pitch:0,rollA:0,slip:0,fyF:0,fyR:0});
   if(base!==cpLast){       // posun i pořadí neviditelných bran na místo návratu
     cpLast=START_S;let k=0;
     while(k<CPS.length&&CPS[k].s<s-1){cpLast=CPS[k].s;k++}
