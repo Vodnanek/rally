@@ -21,6 +21,7 @@ canvas{display:block}
 #boost{grid-area:boost;font-size:20px}#brake{grid-area:brake;font-size:20px}#gas{grid-area:gas;font-size:22px}#hand{grid-area:hand;font-size:18px}
 .btn.on{background:var(--accent)}#gas.on{background:#2fb36a}#boost.on{background:#18b4d4}#hand.on{background:#d4a018}
 #bfill{position:absolute;left:0;bottom:0;width:100%;height:0%;background:rgba(56,232,255,.6);z-index:0}
+#snd{position:fixed;top:calc(env(safe-area-inset-top,0px) + 6px);right:calc(env(safe-area-inset-right,0px) + 58px);width:40px;height:40px;border-radius:12px;background:var(--panel);display:flex;align-items:center;justify-content:center;font-size:19px;z-index:20;border:1px solid rgba(255,255,255,.25);cursor:pointer}
 #fs{position:fixed;top:calc(env(safe-area-inset-top,0px) + 6px);right:calc(env(safe-area-inset-right,0px) + 10px);width:40px;height:40px;border-radius:12px;background:var(--panel);display:flex;align-items:center;justify-content:center;font-size:22px;z-index:20;border:1px solid rgba(255,255,255,.25)}
 /* na počítači s myší se ovládací tlačítka pro dotyk vůbec neukazují */
 @media (hover:hover) and (pointer:fine){#ctl{display:none}}
@@ -74,6 +75,7 @@ tr.me{background:rgba(255,90,54,.4);font-weight:700}
   <div class="chip"><small>Nejlepší</small><span id="best">--</span></div>
 </div>
 <canvas id="mm" width="160" height="160"></canvas>
+<div id="snd" title="Zvuk motoru">🔊</div>
 <div id="fs" title="Celá obrazovka">⛶</div>
 <div id="toast"></div>
 <div id="cptoast"></div>
@@ -498,7 +500,63 @@ const DN=70,dpos=new Float32Array(DN*3).fill(-999),dv=Array.from({length:DN},()=
 const dg=new THREE.BufferGeometry();dg.setAttribute('position',new THREE.BufferAttribute(dpos,3));
 const dust=new THREE.Points(dg,new THREE.PointsMaterial({color:0xcdb98a,size:.7,transparent:true,opacity:.55,depthWrite:false}));
 dust.frustumCulled=false;scene.add(dust);let dI=0;
-function puff(x,y,z,vx,vz){const i=dI++%DN,v=dv[i];dpos[i*3]=x;dpos[i*3+1]=y+.4;dpos[i*3+2]=z;v.x=vx+(Math.random()-.5)*2;v.y=1+Math.random()*1.5;v.z=vz+(Math.random()-.5)*2;v.l=.9}
+function puff(x,y,z,vx,vz){const i=dI++%DN,v=dv[i];dpos[i*3]=x;dpos[i*3+1]=y+.4;dpos[i*3+2]=z;v.x=vx+(Math.random()-.5)*2;v.y=1+Math.random()*1.5;v.z=vz+(Math.random()-.5)*2;  v.l=.9}
+
+// ===== zvuk motoru (WebAudio) =====
+const SFX={ac:null,master:null,voices:new Map(),muted:false};
+try{SFX.muted=localStorage.getItem('rally_mute')==='1'}catch(e){}
+function audioInit(){
+  if(SFX.ac)return SFX.ac;
+  const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return null;
+  try{SFX.ac=new AC()}catch(e){return null}
+  const m=SFX.ac.createGain();m.gain.value=SFX.muted?0:.55;m.connect(SFX.ac.destination);SFX.master=m;
+  return SFX.ac;
+}
+function resumeAudio(){const ac=audioInit();if(ac&&ac.state==='suspended'){try{ac.resume()}catch(e){}}}
+function applyMute(){if(SFX.master)SFX.master.gain.value=SFX.muted?0:.55;
+  const b=$('snd');if(b){b.textContent=SFX.muted?'🔇':'🔊';b.style.opacity=SFX.muted?.55:1}}
+function engineVoice(){      // jeden hlas = tři oscilátory přes lowpass: sytý motor, ne pískání
+  const ac=audioInit();if(!ac||!ac.createOscillator||!ac.createGain)return null;
+  try{
+    const g=ac.createGain();g.gain.value=0;
+    let head=g,lp=null;
+    if(ac.createBiquadFilter){lp=ac.createBiquadFilter();lp.type='lowpass';lp.frequency.value=900;lp.Q.value=.8;lp.connect(g);head=lp}
+    const mk=(type,mul,lvl)=>{const o=ac.createOscillator(),og=ac.createGain();
+      o.type=type;og.gain.value=lvl;o.connect(og);og.connect(head);o.start();return {o,mul}};
+    const v={g,lp,o1:mk('sawtooth',1,.55),o2:mk('sawtooth',1.011,.3),o3:mk('square',.5,.32),rpm:.12};
+    g.connect(SFX.master);
+    return v;
+  }catch(e){return null}
+}
+function voiceTick(c,dt,base,gas){
+  if(!SFX.ac)return;
+  let v=SFX.voices.get(c);
+  if(!v){v=engineVoice();if(!v)return;SFX.voices.set(c,v)}
+  // pětikvalt: otáčky plynule stoupají a při přeřazení spadnou
+  const GM=[12,20,29,39,54],sp=Math.abs(c.v||0);
+  let gear=0,lo=0;
+  for(let i=0;i<GM.length;i++){if(sp<=GM[i]||i===GM.length-1){gear=i;break}lo=GM[i]}
+  const f=clamp((sp-lo)/Math.max(3,GM[gear]-lo),.1,1);
+  const tgt=clamp(f+(gas&&sp<GM[gear]*.92?.07:0),0,1);
+  v.rpm+=(tgt-v.rpm)*Math.min(1,dt*(tgt>v.rpm?9:5));
+  const hz=(30+v.rpm*175)*(1+Math.min(.12,Math.abs(c.slip||0)/60));
+  v.o1.o.frequency.value=hz;v.o2.o.frequency.value=hz*1.012;v.o3.o.frequency.value=hz*.5;
+  let vol=base*(.3+.7*v.rpm);
+  if(c!==S){const d=Math.hypot(c.x-S.x,c.z-S.z);vol*=1/(1+(d/22)*(d/22))}   // vzdálenější auta tišeji
+  if(c.air)vol*=.6;
+  v.g.gain.value+=(vol-v.g.gain.value)*Math.min(1,dt*9);
+  if(v.lp)v.lp.frequency.value=500+v.rpm*2400;
+}
+function audioTick(dt){
+  if(!SFX.ac)return;
+  const live=(G.state==='run'||G.state==='count'||G.state==='done')?1:0;
+  voiceTick(S,dt,.5*live,!!(keys.g||keys.o));
+  bots.forEach(b=>voiceTick(b,dt,.4*live,true));
+  remotes.forEach(r=>{if(r.on)voiceTick(r,dt,.45*live,true)});
+}
+$('snd').onclick=()=>{SFX.muted=!SFX.muted;try{localStorage.setItem('rally_mute',SFX.muted?'1':'0')}catch(e){}audioInit();applyMute();resumeAudio()};
+addEventListener('pointerdown',resumeAudio,{passive:true});addEventListener('keydown',resumeAudio);
+applyMute();
 
 // stav hry a ovládání
 const G={state:'ready',t:0,go:0,sv:0,fov:62,lastTbl:0,cdT:0,bots:true,host:true,seenGo:null,racing:false,ci:-1,t0:Date.now(),ovMode:'',started:false,shake:0};
@@ -826,7 +884,7 @@ function stepPlayer(c,inp,dt){   // stejná fyzika pro hráče 1 i hráče 2; in
     const intoSlide=slipAbs>1&&steer*alignDir<-0.12;       // rejd do smyku
     let a=0;
     if(gasOn&&vf<vmax)a+=(boosting?70:46)*(hbActive?.85:1)*(1-Math.max(0,vf)/vmax);
-    if(brake)a+=vf>.8?-60:(vf>-14?-22:0);
+
     if(hbActive){
       // hydraulická ručka zablokuje zadní kola: tření zadní nápravy působí proti směru pohybu,
       // takže to brzdí i při jízdě setrvačností. Čím víc auto jede bokem, tím větší část síly
@@ -853,6 +911,7 @@ function stepPlayer(c,inp,dt){   // stejná fyzika pro hráče 1 i hráče 2; in
     if(hbActive&&speed>1.5)rearGrip=Math.min(rearGrip,onRoad?.8:.65);  // ručka = zadek na ledu
     if(counter)rearGrip*=1.45;                              // protirejd pneumatiky chytí
     else if(intoSlide)rearGrip*=.7;                         // rejd do smyku ho jen prohlubuje
+    if(brake&&slipAbs>1.5)rearGrip*=.35;                    // brzděná guma drží bokem ještě méně → smyk zůstane
     vl-=vl*Math.min(1,rearGrip*dt);
     if(hbActive&&speed>3)vl-=steer*Math.min(speed*.2,3)*dt;  // ručka utrhne zadek do smyku
 
@@ -862,6 +921,18 @@ function stepPlayer(c,inp,dt){   // stejná fyzika pro hráče 1 i hráče 2; in
     if(slipAng>0.9&&!counter)c.yawM+=(vl!==0?-Math.sign(vl):Math.sign(steer))*Math.min(4,(slipAng-.9)*6)*dt;
     c.yawM=clamp(c.yawM,-2.2,2.2);
 
+    // nožní brzda: působí proti směru jízdy, ne proti přídi. Ve smyku tím pádem
+    // auto zpomaluje, ale smyk (směr pohybu) to nezastaví – nezastaví se přes noc.
+    // Zablokované brzděné gumy navíc ztrácejí část boční přilnavosti.
+    if(brake){
+      if(vf<-0.4){vf=Math.max(-12,vf-8*dt)}                         // už couvám: tlačítko drží zpátečku
+      else if(vf<=0.6&&slipAbs<2.5&&!gasOn){vf=Math.max(-12,vf-6*dt)} // stojím: rozjezd dozadu
+      else{
+        const bDec=(onRoad?12.5:8)*(c.mud?.7:1)*(1-Math.min(.3,slipAng*.25));
+        const sp=Math.hypot(vf,vl),k=sp>1e-4?Math.max(0,sp-bDec*dt)/sp:0;
+        vf*=k;vl*=k;
+      }
+    }
     const ms=speed*2.6+4;vl=clamp(vl,-ms,ms);
     const wm=2.4*Math.min(1,speed/9)/(1+speed/42)*(vf<0?-1:1)*(hbActive?1.2:1);
     c.h+=(steer*wm+c.w+c.yawM)*dt;
@@ -1143,7 +1214,7 @@ layout();updateWorld(0);hud();setOverlay('lobby');   // silnice, terén, brány 
 function loop(now){
   requestAnimationFrame(loop);
   const dt=Math.min((now-last)/1000,.05);last=now;t0+=dt;
-  netFrame(dt);step(dt);updateWorld(dt);hud();
+  netFrame(dt);step(dt);updateWorld(dt);audioTick(dt);hud();
   renderer.setScissorTest(false);renderer.setViewport(0,0,innerWidth,innerHeight);renderer.render(scene,cam);
 }
 requestAnimationFrame(loop);
