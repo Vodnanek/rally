@@ -72,8 +72,6 @@ tr.me{background:rgba(255,90,54,.4);font-weight:700}
   <div class="chip"><small>km/h</small><span id="s">0</span></div>
   <div class="chip"><small>Do cíle</small><span id="d">3000</span> m</div>
   <div class="chip"><small>Nejlepší</small><span id="best">--</span></div>
-  <div class="chip"><small>Sektor</small><span id="sec">1</span>/<span id="nsec">1</span></div>
-  <div class="chip"><small>Δ best</small><span id="delta">--</span></div>
 </div>
 <canvas id="mm" width="160" height="160"></canvas>
 <div id="fs" title="Celá obrazovka">⛶</div>
@@ -1098,11 +1096,6 @@ function hud(){
   $('s').textContent=Math.round(Math.abs(S.v)*3.6*.8);
   $('d').textContent=Math.max(0,Math.round(L-S.s));
   $('bfill').style.height=Math.round(S.boostM)+'%';
-  $('sec').textContent=Math.min((cpNext||0)+1,Math.max(1,CPS.length));
-  $('nsec').textContent=Math.max(1,CPS.length);
-  const bg=bestGateTimesByMap[G.map];let delta='--';
-  if(bg&&gateTimes.length){const i=Math.min(gateTimes.length-1,bg.length-1);if(i>=0&&bg[i]!==undefined){const d=gateTimes[i]-bg[i];delta=(d>=0?'+':'')+d.toFixed(1)+' s'}}
-  $('delta').textContent=delta;
   $('best').textContent=bestLapByMap[G.map]!==undefined?fmt(bestLapByMap[G.map],1):'--';
   drawMinimap();
   if(G.ovMode&&t0-G.lastTbl>.3){G.lastTbl=t0;refreshOverlay()}
