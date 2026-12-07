@@ -964,7 +964,7 @@ function stepPlayer(c,inp,dt){   // stejná fyzika pro hráče 1 i hráče 2; in
     // Rozvor a těžiště opravdového rally auta; boční síla každé nápravy je daná
     // smykovým úhlem (guma nejdřív drží, pak klouže) a omezená třením (μ·zatížení).
     // Friction circle: co guma spotřebuje podélně (plyn/brzda/ručka), to jí chybí bokem.
-    const GA=9.81,WB=2.7,AF=1.18,AR=WB-AF,IZ=1.15;
+    const GA=9.81,WB=2.7,AF=1.18,AR=WB-AF,IZ=1.6;
     const fspd=Math.hypot(vf,vl),v0=Math.max(2.5,speed);
     let mu=onRoad?1.0:.66;if(c.mud)mu*=.68;
     // podélné zrychlení je v realitě limitované gripem (~0.9 g), ne motorem
@@ -975,15 +975,21 @@ function stepPlayer(c,inp,dt){   // stejná fyzika pro hráče 1 i hráče 2; in
     if(brake&&slipAbs<2.5){latF=.72;latR=.82}               // bržděná guma drží bokem méně
     if(hbActive)latR=.06;                                   // ručka: zadní kola jsou zablokovaná
     if(c.mud){latF*=.9;latR*=.9}
-    const delta=steer*.7/(1+speed/70)*(vf<0?-1:1);          // rejd kol (plný lock, s rychlostí mírně menší)
+    // rejd kol: při malé rychlosti plný lock, ve vysoké rychlosti jen tolik, kolik guma unese.
+    // Ve smyku se povolený rejd zvětšuje (smykový úhel auta), aby šel smyk chytit protirejdem.
+    const carSlip=Math.atan2(Math.abs(vl),Math.max(3,Math.abs(vf)));
+    const delta=steer*clamp(0.40/(1+speed/18)+carSlip*0.9,0,0.85)*(vf<0?-1:1);
     const aF=Math.atan2(vl+c.w*AF,v0)-delta;                // smykový úhel přední nápravy
     const aR=Math.atan2(vl-c.w*AR,v0);                      // smykový úhel zadní nápravy
-    const curve=al=>{const x=Math.abs(al)/.2,y=x<1?x:Math.max(.55,1-(x-1)*.35);return Math.sign(al)*y};
+    const curve=al=>{const x=Math.abs(al)/.17,y=x<1?x:Math.max(.85,1-(x-1)*.12);return Math.sign(al)*y};
     const gs=clamp((fspd-1.2)/3.5,0,1);                     // stojící pneumatika neklouže
-    const FyF=-capF*latF*curve(aF)*gs,FyR=-capR*latR*curve(aR)*gs;
+    // zadek ztrácí bokem víc než předek – po přesažení špičky už auto jede smykem,
+    // takže držení plného rejdu roztočí a srovnat se dá jen protirejdem.
+    const rearDrop=1-Math.min(.45,Math.max(0,Math.abs(aR)-.22)*.8);
+    const FyF=-capF*latF*curve(aF)*gs,FyR=-capR*latR*curve(aR)*rearDrop*gs;
     c.fyF=(c.fyF||0)+(FyF-(c.fyF||0))*Math.min(1,dt*14);    // relaxace pneumatiky (jinak to kmitá)
     c.fyR=(c.fyR||0)+(FyR-(c.fyR||0))*Math.min(1,dt*(hbActive?6:10)); // zablokovaný zadek se roztočí pomaleji
-    vl+=(c.fyF+c.fyR)*dt;
+    vl+=(c.fyF+c.fyR)*dt;                                   // boční síly náprav
     c.w+=(AF*c.fyF-AR*c.fyR)/IZ*dt;                          // klopení auta ze sil na nápravách
 
     // nožní brzda: působí proti směru jízdy, ne proti přídi. Ve smyku tím pádem
@@ -1002,7 +1008,7 @@ function stepPlayer(c,inp,dt){   // stejná fyzika pro hráče 1 i hráče 2; in
     c.h+=(steer*wm*kin+c.w)*dt;
     c.w=clamp(c.w,-3.2,3.2);
   }else c.h+=(steer*.7+c.w)*dt;
-  c.w*=Math.max(0,1-(c.air?2.5:.5)*dt);
+  c.w*=Math.max(0,1-(c.air?2.5:.4)*dt);
   c.slip=vl;
   c.vx=fx*vf+rx*vl;c.vz=fz*vf+rz*vl;
   c.x+=c.vx*dt;c.z+=c.vz*dt;c.v=Math.hypot(vf,vl);   // skutečná rychlost (i při smyku)
