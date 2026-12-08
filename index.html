@@ -650,6 +650,9 @@ addEventListener('keyup',e=>{
   const k=KM1[e.code];if(k)keys[k]=0;
   if(e.code==='Space')keys.hb=0;
 });
+// když okno ztratí fokus nebo se přepne tab, keyup nedorazí – jinak by auto jelo samo
+addEventListener('blur',resetKeys);
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState!=='visible')resetKeys()});
 
 // ===== multiplayer (room capability; bez něj hra funguje sama) =====
 let room=null,userCap=null,netTimer=0;const NAMEMAP={},ASKED={};
