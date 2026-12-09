@@ -1008,7 +1008,10 @@ function stepPlayer(c,inp,dt){   // stejná fyzika pro hráče 1 i hráče 2; in
     c.h+=(steer*wm*kin+c.w)*dt;
     c.w=clamp(c.w,-3.2,3.2);
   }else c.h+=(steer*.7+c.w)*dt;
-  c.w*=Math.max(0,1-(c.air?2.5:.4)*dt);
+  // srovnávací moment: když se volant vrací do středu, pneumatiky auto rychle uklidní
+  // (drift s ručkou zůstává plynulý, tam damping nepřidáváme)
+  const wDamp=c.air?2.5:(hbActive?.4:.4+3.2*Math.pow(1-Math.min(1,Math.abs(steer)),3));
+  c.w*=Math.max(0,1-wDamp*dt);
   c.slip=vl;
   c.vx=fx*vf+rx*vl;c.vz=fz*vf+rz*vl;
   c.x+=c.vx*dt;c.z+=c.vz*dt;c.v=Math.hypot(vf,vl);   // skutečná rychlost (i při smyku)
