@@ -786,7 +786,7 @@ const active=()=>{const a=[S];remotes.forEach(c=>{if(c.on)a.push(c)});if(G.bots)
 const score=c=>c.fin!==null?1e6-c.fin:c.s;
 const rank=c=>1+active().filter(o=>o!==c&&score(o)>score(c)).length;
 function setSlot(c,i){const row=Math.floor(i/3),lane=[-4.5,0,4.5][i%3],s=START_S-8-row*8,q=ptAt(s,P2);
-  Object.assign(c,{s,d:lane,x:q.x-q.fz*lane,z:q.z+q.fx*lane,c0:lane,off:lane,v:0,vx:0,vz:0,w:0,y:q.e+ROAD_TOP,vy:0,air:false,reset:true,boost:0,mud:false,fin:null,pitch:0,rollA:0,seen:false,hit:0,slip:0,fyF:0,fyR:0,h:Math.atan2(q.fx,-q.fz)})}
+  Object.assign(c,{s,d:lane,x:q.x-q.fz*lane,z:q.z+q.fx*lane,c0:lane,off:lane,v:0,vx:0,vz:0,w:0,y:q.e+ROAD_TOP,vy:0,air:false,reset:true,boost:0,mud:false,fin:null,pitch:0,rollA:0,seen:false,hit:0,slip:0,fyF:0,fyR:0,spin:0,boostAmt:0,brakeT:0,mudF:0,vf:0,h:Math.atan2(q.fx,-q.fz)})}
 function trackState(c){const p=proj(c.x,c.z);c.s=p.s;c.d=p.d}
 function botPose(b){const q=ptAt(b.s,P2);b.x=q.x-q.fz*b.off;b.z=q.z+q.fx*b.off;b.h=Math.atan2(q.fx,-q.fz)}
 function layout(){
@@ -922,99 +922,134 @@ function botCollisions(){
 }
 
 // ===== fyzika =====
-function stepPlayer(c,inp,dt){   // stejná fyzika pro hráče 1 i hráče 2; inp = klávesy daného hráče
-  const run=G.state==='run'&&c.fin===null,fx=Math.sin(c.h),fz=-Math.cos(c.h),rx=Math.cos(c.h),rz=Math.sin(c.h);
+const PHYS_DT=1/120;   // pevný krok fyziky, nezávislý na FPS
+function sstep(a,b,x){const t=clamp((x-a)/(b-a),0,1);return t*t*(3-2*t)}
+function stepPlayer(c,inp,dt){
+  const run=G.state==='run'&&c.fin===null;
+  const fx=Math.sin(c.h),fz=-Math.cos(c.h),rx=Math.cos(c.h),rz=Math.sin(c.h);
   let vf=c.vx*fx+c.vz*fz,vl=c.vx*rx+c.vz*rz;
   let steer=c.sv,gas=run&&inp.g,brake=run&&inp.b,bo=run&&inp.o,hb=run&&inp.hb;
-  if(!run){ptAt(c.s,P2);let e=Math.atan2(P2.fx,-P2.fz)-c.h;e=Math.atan2(Math.sin(e),Math.cos(e));steer=clamp(e*2-c.d*.04,-1,1);brake=vf>1}
-  const GA_LAT=9.81;                                       // tíhové zrychlení pro grip
-  const onRoad=Math.abs(c.d)<=RIBBON;
-  let vmax=onRoad?64:24;
-  if(c.mud)vmax=Math.min(vmax,20);
-  const hbActive=hb&&!c.air&&Math.abs(vf)>0.15;   // ručka brzdí v celém rozsahu rychlostí, i při dojíždění
-  const boosting=bo&&c.boostM>0;
-  if(boosting){c.boostM=Math.max(0,c.boostM-25*dt);vmax*=1.45}
-  c.boost=boosting?1:0;
-  const gasOn=gas||boosting;
+  if(!run){                        // mimo závod: auto samo dojíždí a drží se trati
+    ptAt(c.s,P2);let e=Math.atan2(P2.fx,-P2.fz)-c.h;e=Math.atan2(Math.sin(e),Math.cos(e));
+    steer=clamp(e*2-c.d*.04,-1,1);brake=vf>1;gas=false;bo=false;hb=false;
+  }
+  const GA=9.81;
+
+  // ===== povrch: asfalt -> štěrková krajnice -> tráva, plynulé přechody =====
+  const ad=Math.abs(c.d);
+  const wG=sstep(RIBBON+0.5,RIBBON+9,ad);              // podíl trávy
+  const wS=sstep(HALF-1.0,RIBBON+0.5,ad)*(1-wG);       // podíl krajnice
+  const wA=Math.max(0,1-wS-wG);                        // podíl asfaltu
+  c.mudF=(c.mudF||0)+((c.mud?1:0)-(c.mudF||0))*Math.min(1,dt*5);   // hlína/louže plynule
+  let mu=(1.25*wA+0.85*wS+0.62*wG)*(1-0.30*c.mudF);
+  const roll=0.30*wA+2.2*wS+4.6*wG+4.5*c.mudF;
+
+  // ===== boost: plynulý náběh i odeznění, zvedá výkon i rychlostní limit =====
+  const boostOn=bo&&c.boostM>0;
+  c.boostAmt=(c.boostAmt||0)+((boostOn?1:0)-(c.boostAmt||0))*Math.min(1,dt*(boostOn?7:3.5));
+  if(boostOn)c.boostM=Math.max(0,c.boostM-25*dt);
+  c.boost=c.boostAmt>.12?1:0;
+  const VMAX=200/3.6,VB=250/3.6;                       // 200 km/h běžně, 250 s boostem
+  const lim=VMAX+(VB-VMAX)*c.boostAmt;
+  const limPrev=c.limPrev===undefined?lim:c.limPrev;c.limPrev=lim;
+  const gasOn=gas||boostOn;
+  const hbActive=hb&&!c.air&&Math.abs(vf)>0.15;
+
   if(!c.air){
     const sl=(groundH(c.x+fx,c.z+fz)-groundH(c.x-fx,c.z-fz))/2;
     const speed=Math.abs(vf),slipAbs=Math.abs(vl);
-    const slipAng=speed>1.5?Math.atan2(slipAbs,speed):0;   // úhel smyku (0 = jede po přímce)
+    const slipAng=speed>1.5?Math.atan2(slipAbs,speed):0;
+    const sp=Math.max(0,vf);
     let a=0;
-    if(gasOn&&vf<vmax)a+=(boosting?70:46)*(hbActive?.85:1)*(1-Math.max(0,vf)/vmax);
 
-    if(hbActive){
-      // hydraulická ručka zablokuje zadní kola: tření zadní nápravy působí proti směru pohybu,
-      // takže to brzdí i při jízdě setrvačností. Čím víc auto jede bokem, tím větší část síly
-      // spotřebuje na stranu (locked tyre) a tím méně brzdí podélně – proto smyk dojíždí.
-      const hbDecel=(onRoad?6.6:4.2)*(c.mud?.6:1)*(1-Math.min(.45,slipAng*.4));
-      a-=Math.sign(vf||1)*hbDecel;
+    // ----- motor: síla klesá s rychlostí a mizí na limitu (200 / 250 km/h) -----
+    let spinT=0;
+    if(gasOn){
+      const taper=clamp((lim-sp)/Math.max(.8,lim*.03),0,1);
+      const demand=12.5*(1-0.55*clamp(sp/lim,0,1))*taper*(1+0.65*c.boostAmt);
+      const capDrive=mu*GA*0.62*(1+0.35*c.boostAmt);   // co guma přenese
+      a+=Math.min(demand,capDrive);
+      spinT=clamp((demand-capDrive)/Math.max(1.5,capDrive),0,1);   // prokluz kol
     }
-    const reversing=brake&&!gasOn&&vf<=0.6&&slipAbs<2.5;   // tlačítko BRZDA = zpátečka
-    if(reversing)a-=12;                                     // rozjezd dozadu i na trávě
-    if(Math.abs(vf)>.3&&!reversing)a-=Math.sign(vf)*(1.5+(onRoad?0:6)+(c.mud?10:0));
-    a-=14*sl;if(vf>vmax)a-=40;
-    a-=Math.sign(vf)*Math.min(4,slipAbs*.35);               // smyk pálí rychlost jako skutečné gumy
-    // co guma přenese podélně, je dané třením – motor víc síly na silnici nedostane
-    const aCap=GA_LAT*(onRoad?1.0:.72)*(c.mud?.7:1);
-    a=clamp(a,-aCap,aCap);
+    c.spin=(c.spin||0)+(spinT-(c.spin||0))*Math.min(1,dt*10);
+
+    // ----- odpory: aerodynamika + valivý odpor (dlouhá setrvačná jízda) -----
+    const sgn=Math.sign(vf||1);
+    a-=sgn*(roll+0.00020*vf*vf);
+    if(gasOn&&sp>lim)a-=Math.min(1.5,(sp-lim)*.25);     // motor netlačí přes limit, jen mírně brzdí
+    a-=14*sl;                                          // sklon trati
+    a-=sgn*Math.min(4,slipAbs*.35);                    // smyk pálí rychlost
+
+    // ----- brzda: postupně rostoucí účinek; bez plynu auto jen dojíždí -----
+    let brakeT=c.brakeT||0;
+    const reversing=run&&brake&&!gasOn&&vf<=0.5;       // BRZDA v klidu = zpátečka
+    if(brake&&!gasOn&&vf>0.5){
+      brakeT=Math.min(brakeT+dt,0.5);
+      a-=Math.min(13.0*Math.min(1,brakeT/0.22),mu*GA*1.05);
+    }else brakeT=0;
+    if(reversing&&vf>-11)a-=9.0;
+    c.brakeT=brakeT;
+
+    // ----- ručka: zablokovaná zadní kola, brzdí a pouští zadek -----
+    if(hbActive){
+      a-=Math.sign(vf||1)*(mu*GA*0.55)*(1-Math.min(.45,slipAng*.5));
+      if(!gasOn&&Math.abs(vf)<0.6)vf=0;
+    }
+
+    // ----- podélná dynamika -----
+    a=clamp(a,-GA*mu*1.15,GA*mu*1.15);
     const nv=vf+a*dt;
     vf=(!gasOn&&!brake&&vf*nv<0)?0:nv;
     if(vf<-11)vf=-11;
-    if(hbActive&&!gasOn&&Math.abs(vf)<0.6)vf=0;             // zablokovaná kola auto na místě podrží
+    // tvrdý strop jen když limit nepadá: po skončení boostu rychlost klesá odporem
+    if(gasOn&&lim>=limPrev-1e-6&&vf>lim&&vf-lim<0.4)vf=lim;
 
-    // ===== boční dynamika: smykové úhly obou náprav, tření a přenos hmotnosti =====
-    // Rozvor a těžiště opravdového rally auta; boční síla každé nápravy je daná
-    // smykovým úhlem (guma nejdřív drží, pak klouže) a omezená třením (μ·zatížení).
-    // Friction circle: co guma spotřebuje podélně (plyn/brzda/ručka), to jí chybí bokem.
-    const GA=9.81,WB=2.7,AF=1.18,AR=WB-AF,IZ=2.0;
-    const fspd=Math.hypot(vf,vl),v0=Math.max(2.5,speed);
-    let mu=onRoad?1.2:.66;if(c.mud)mu*=.68;
-    // podélné zrychlení je v realitě limitované gripem (~0.9 g), ne motorem
-    const axE=clamp(a*.12,-8,5);
-    const fzF=clamp(.55-axE*.021,.36,.74),fzR=clamp(1-fzF,.26,.64);
-    const capF=GA*mu*fzF,capR=GA*mu*fzR;                    // max. boční síla nápravy (m/s²)
+    // ----- přenos hmotnosti: akcelerace zvedá předek, brzda zadní nápravu -----
+    const axF=clamp(a*.55,-8,5);
+    const fzF=clamp(.50-axF*.020,.30,.70),fzR=1-fzF;
+    const capF=GA*mu*fzF,capR=GA*mu*fzR;
+
+    // ----- boční dynamika: smykové úhly náprav, tření, prokluz zadních kol -----
+    const WB=2.6,AF=1.15,AR=WB-AF,IZ=2.3;
+    const fspd=Math.hypot(vf,vl),v0=Math.max(3.5,fspd);
     let latF=1,latR=1;
-    if(brake&&slipAbs<2.5){latF=.72;latR=.82}               // bržděná guma drží bokem méně
-    if(hbActive)latR=.06;                                   // ručka: zadní kola jsou zablokovaná
-    if(c.mud){latF*=.9;latR*=.9}
-    // rejd kol: při malé rychlosti plný lock, ve vysoké rychlosti jen tolik, kolik guma unese.
-    // Ve smyku se povolený rejd zvětšuje (smykový úhel auta), aby šel smyk chytit protirejdem.
-    const carSlip=Math.atan2(Math.abs(vl),Math.max(3,Math.abs(vf)));
-    const delta=steer*clamp(0.40/(1+speed/18)+carSlip*0.9,0,0.85)*(vf<0?-1:1);
-    const aF=Math.atan2(vl+c.w*AF,v0)-delta;                // smykový úhel přední nápravy
-    const aR=Math.atan2(vl-c.w*AR,v0);                      // smykový úhel zadní nápravy
-    const curve=al=>{const x=Math.abs(al)/.17,y=x<1?x:Math.max(.85,1-(x-1)*.12);return Math.sign(al)*y};
-    const gs=clamp((fspd-1.2)/3.5,0,1);                     // stojící pneumatika neklouže
+    if(hbActive)latR=.10;                              // ručka: zadek klouže
+    latR=Math.max(.12,latR*(1-.45*c.spin));             // prokluz kol ubírá boční grip
+    if(gasOn&&!hbActive)latR*=1-.80*clamp((slipAng-.07)/.22,0,1);   // plyn ve smyku pouští zadek                                // prokluz kol ubírá boční grip
+    if(brake&&!gasOn&&vf>1)latF*=.88;                  // bržděná guma drží míň
+    const slipNow=Math.atan2(Math.abs(vl),Math.max(3,Math.abs(vf)));
+    const lock=Math.min(.85,0.60/(1+Math.abs(vf)/17)+0.5*Math.min(.6,slipNow));   // rejd klesá s rychlostí, ve smyku roste
+    const delta=steer*lock*(vf<-.3?-1:1);
+    const aF=Math.atan2(vl+c.w*AF,v0)-delta;           // smykový úhel přední nápravy
+    const aR=Math.atan2(vl-c.w*AR,v0);                 // smykový úhel zadní nápravy
+    const curve=al=>{const x=Math.abs(al)/.16,y=x<1?Math.sin(x*Math.PI/2):Math.max(.68,1-(x-1)*.10);return Math.sign(al)*y};
+    const gs=clamp((fspd-1.0)/3.0,0,1);                // stojící pneumatika neklouže
     const FyF=-capF*latF*curve(aF)*gs,FyR=-capR*latR*curve(aR)*gs;
-    c.fyF=(c.fyF||0)+(FyF-(c.fyF||0))*Math.min(1,dt*14);    // relaxace pneumatiky (jinak to kmitá)
-    c.fyR=(c.fyR||0)+(FyR-(c.fyR||0))*Math.min(1,dt*(hbActive?6:10)); // zablokovaný zadek se roztočí pomaleji
-    vl+=(c.fyF+c.fyR)*dt;                                   // boční síly náprav
-    c.w+=(AF*c.fyF-AR*c.fyR)/IZ*dt;                          // klopení auta ze sil na nápravách
+    c.fyF=(c.fyF||0)+(FyF-(c.fyF||0))*Math.min(1,dt*18);              // relaxace pneumatiky
+    c.fyR=(c.fyR||0)+(FyR-(c.fyR||0))*Math.min(1,dt*(hbActive?7:12));
+    vl+=(c.fyF+c.fyR)*dt;
+    c.w+=(AF*c.fyF-AR*c.fyR)/IZ*dt;
 
-    // nožní brzda: působí proti směru jízdy, ne proti přídi. Ve smyku tím pádem
-    // auto zpomaluje, ale smyk (směr pohybu) to nezastaví – nezastaví se přes noc.
-    // Zablokované brzděné gumy navíc ztrácejí část boční přilnavosti.
-    if(brake&&vf>0.6){
-      // nožní brzda brzdí jen tu část rychlosti, která jde po ose auta – čím víc jede
-      // auto bokem, tím menší podíl brzdy zabírá a smyk si nese svoji rychlost dál.
-      const sp=Math.max(.5,Math.hypot(vf,vl)),fwd=clamp(vf/sp,0,1);
-      const bDec=(onRoad?17:11)*(c.mud?.7:1)*fwd*fwd;
-      vf=Math.max(0,vf-bDec*dt);
-    }
-    const ms=speed*2.6+4;vl=clamp(vl,-ms,ms);if(!hbActive)vl*=Math.max(0,1-4*dt);
-    const wm=2.4*Math.min(1,speed/9)/(1+speed/42)*(vf<0?-1:1);
-    const kin=clamp(1-speed/7,0,1);                         // pomalá jízda = kinematické řízení
-    c.h+=(steer*wm*kin+c.w)*dt;
-    c.w=clamp(c.w,-3.2,3.2);
-  }else c.h+=(steer*.7+c.w)*dt;
-  // srovnávací moment: když se volant vrací do středu, pneumatiky auto rychle uklidní
-  // (drift s ručkou zůstává plynulý, tam damping nepřidáváme)
-  const wDamp=c.air?2.5:(hbActive?.4:.4+3.2*Math.pow(1-Math.min(1,Math.abs(steer)),3));
-  c.w*=Math.max(0,1-wDamp*dt);
+    // pomalá jízda: kinematické řízení, aby auto vůbec zatočilo
+    const kin=clamp(1-Math.abs(vf)/6,0,1);
+    c.h+=(steer*2.0*kin*Math.sign(vf||1)+c.w)*dt;
+
+    // srovnaný volant auto rychle uklidní (drift s ručkou zůstává plynulý)
+    const wDamp=hbActive?.9:.5+2.1*Math.pow(1-Math.min(1,Math.abs(steer)),3);
+    c.w*=Math.max(0,1-wDamp*dt);
+
+    const ms=speed*2.4+4;
+    vl=clamp(vl,-ms,ms);
+  }else{
+    c.h+=c.w*dt;
+    c.w*=Math.max(0,1-2.0*dt);
+    c.spin=0;
+  }
+
   c.slip=vl;
+  c.w=clamp(c.w,-3.5,3.5);
   c.vx=fx*vf+rx*vl;c.vz=fz*vf+rz*vl;
-  c.x+=c.vx*dt;c.z+=c.vz*dt;c.v=Math.hypot(vf,vl);   // skutečná rychlost (i při smyku)
+  c.x+=c.vx*dt;c.z+=c.vz*dt;c.v=Math.hypot(vf,vl);
 }
 function stepBot(b,dt,hs){
   if(b.fin===null){
@@ -1105,7 +1140,7 @@ function showToast(t,cls,ms){const el=$('toast');if(R.last!==t||el.className!==c
 function respawn(msg){
   // na rally se vracíme k poslední zelené kontrole, kterou jsem projel (jinak k poslední neviditelné)
   const base=VCPS.length?VCLAST:cpLast,s=base+(base===START_S?4:2),q=ptAt(s,P2);
-  Object.assign(S,{s,d:0,x:q.x,z:q.z,h:Math.atan2(q.fx,-q.fz),vx:0,vz:0,v:0,w:0,vy:0,air:false,reset:true,boost:0,mud:false,pitch:0,rollA:0,slip:0,fyF:0,fyR:0});
+  Object.assign(S,{s,d:0,x:q.x,z:q.z,h:Math.atan2(q.fx,-q.fz),vx:0,vz:0,v:0,w:0,vy:0,air:false,reset:true,boost:0,mud:false,pitch:0,rollA:0,slip:0,fyF:0,fyR:0,boostAmt:0,spin:0,brakeT:0,mudF:0,limPrev:undefined});
   if(base!==cpLast){       // posun i pořadí neviditelných bran na místo návratu
     cpLast=START_S;let k=0;
     while(k<CPS.length&&CPS[k].s<s-1){cpLast=CPS[k].s;k++}
@@ -1173,9 +1208,16 @@ function step(dt){
   }
   if(G.state!=='run'&&G.state!=='done')return;
   G.t+=dt;G.shake*=Math.max(0,1-6*dt);S.hit*=Math.max(0,1-6*dt);
-  S.sv+=((keys.r-keys.l)-S.sv)*Math.min(1,dt*9);G.sv=S.sv;
-  trackState(S);
-  stepPlayer(S,keys,dt);
+  // pevný krok fyziky 1/120 s: stejné chování při každém FPS
+  G.accum=(G.accum||0)+dt;
+  let phys=0;
+  while(G.accum>=PHYS_DT&&phys<16){
+    S.sv+=((keys.r-keys.l)-S.sv)*Math.min(1,PHYS_DT*9);G.sv=S.sv;
+    trackState(S);
+    stepPlayer(S,keys,PHYS_DT);
+    G.accum-=PHYS_DT;phys++;
+  }
+  if(phys>=16)G.accum=0;
   const hum=active().filter(c=>!c.isBot),hzz=hum.reduce((a,c)=>a+c.s,0)/hum.length;
   if(G.host&&G.bots){bots.forEach(b=>stepBot(b,dt,hzz))}
   bots.forEach(botPose);
@@ -1231,7 +1273,7 @@ function updateWorld(dt){
   if(G.state==='run'||G.state==='done'){
     const bst=S.boost>0,rx=Math.cos(S.h),rz=Math.sin(S.h),sx=Math.sin(S.h),sz=-Math.cos(S.h),offS=Math.abs(S.d)>HALF+.8;
     const slip=Math.abs(S.vx*rx+S.vz*rz);
-    if(Math.abs(S.v)>4&&!S.air&&(offS||bst||slip>4))for(let n=0;n<(offS||bst?2:1);n++){const sd=Math.random()<.5?-1:1;
+    if(Math.abs(S.v)>4&&!S.air&&(offS||bst||slip>3.2||S.spin>.35))for(let n=0;n<(offS||bst?2:1);n++){const sd=Math.random()<.5?-1:1;
       puff(S.x-sx*1.8+rx*sd*1.05,S.y,S.z-sz*1.8+rz*sd*1.05,-sx*S.v*.25,-sz*S.v*.25)}
   }
   for(let i=0;i<DN;i++){const v=dv[i];if(v.l>0){v.l-=dt;dpos[i*3]+=v.x*dt;dpos[i*3+1]+=v.y*dt;dpos[i*3+2]+=v.z*dt;if(v.l<=0)dpos[i*3+1]=-999}}
